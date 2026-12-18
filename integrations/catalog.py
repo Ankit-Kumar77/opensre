@@ -115,6 +115,10 @@ def load_env_integration_services() -> list[str]:
         "grafana",
         _all_env("GRAFANA_INSTANCE_URL", "GRAFANA_READ_TOKEN") or _env_is_set("GRAFANA_INSTANCES"),
     )
+    from config.constants.metrics_endpoints import METRICS_ENDPOINTS
+
+    for service, (url_var, _) in METRICS_ENDPOINTS.items():
+        add(service, _env_is_set(url_var))
     add("datadog", _all_env("DD_API_KEY", "DD_APP_KEY") or _env_is_set("DD_INSTANCES"))
     add(
         "groundcover",

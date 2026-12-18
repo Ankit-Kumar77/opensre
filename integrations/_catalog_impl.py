@@ -8,6 +8,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from config.constants.alertmanager import (
@@ -128,6 +129,7 @@ from config.constants.mariadb import (
     MARIADB_SSL_ENV,
     MARIADB_USERNAME_ENV,
 )
+from config.constants.metrics_endpoints import METRICS_ENDPOINTS
 from config.constants.mongodb import (
     MONGODB_AUTH_SOURCE_ENV,
     MONGODB_CONNECTION_STRING_ENV,
@@ -316,6 +318,7 @@ from integrations.jira import classify as _classify_jira
 from integrations.kubernetes import classify as _classify_kubernetes
 from integrations.mariadb import build_mariadb_config
 from integrations.mariadb import classify as _classify_mariadb
+from integrations.metrics_endpoint import classify_endpoint
 from integrations.mongodb import build_mongodb_config
 from integrations.mongodb import classify as _classify_mongodb
 from integrations.mongodb_atlas import build_mongodb_atlas_config
@@ -537,6 +540,7 @@ _CLASSIFIERS: dict[str, _ClassifyFn] = {
     "kubernetes": _classify_kubernetes,
     "argocd": _classify_argocd,
     "helm": _classify_helm,
+    **{service: partial(classify_endpoint, service) for service in METRICS_ENDPOINTS},
     "victoria_logs": _classify_victoria_logs,
     "bitbucket": _classify_bitbucket,
     "snowflake": _classify_snowflake,
@@ -1954,6 +1958,15 @@ def load_env_integrations() -> list[dict[str, Any]]:
             )
         except Exception as exc:
             _report_env_loader_failure(exc, integration="kubernetes")
+
+    for service, (url_var, token_var) in METRICS_ENDPOINTS.items():
+        if base_url := os.getenv(url_var, "").strip():
+            credentials = {
+                "base_url": base_url,
+                "bearer_token": resolve_env_credential(token_var) or "",
+            }
+            if classify_endpoint(service, credentials, "")[0]:
+                integrations.append(_active_env_record(service, credentials))
 
     victoria_logs_url = os.getenv("VICTORIA_LOGS_URL", "").strip().rstrip("/")
     if victoria_logs_url:

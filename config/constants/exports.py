@@ -7,6 +7,7 @@ from config.package_exports import bind_package_exports
 # Re-exported name -> leaf module. Importing this package must not load
 # those modules; ``__getattr__`` loads one leaf the first time a name is used.
 EXPORTS: dict[str, str] = {
+    "METRICS_ENDPOINTS": "metrics_endpoints",
     "CUSTOM_HOME_NAME": "standalone",
     "NO_TELEMETRY_ENV": "standalone",
     "PROMPT_LOG_DISABLED_ENV": "standalone",

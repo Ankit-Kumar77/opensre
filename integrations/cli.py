@@ -722,6 +722,30 @@ def _setup_mariadb() -> None:
     _run_spec_setup(MARIADB_SETUP)
 
 
+def _setup_victoriametrics() -> None:
+    from integrations.victoriametrics.setup import VICTORIAMETRICS_SETUP
+
+    _run_spec_setup(VICTORIAMETRICS_SETUP)
+
+
+def _setup_yugabytedb() -> None:
+    from integrations.yugabytedb.setup import YUGABYTEDB_SETUP
+
+    _run_spec_setup(YUGABYTEDB_SETUP)
+
+
+def _setup_aerospike() -> None:
+    from integrations.aerospike.setup import AEROSPIKE_SETUP
+
+    _run_spec_setup(AEROSPIKE_SETUP)
+
+
+def _setup_opentelemetry() -> None:
+    from integrations.opentelemetry.setup import OPENTELEMETRY_SETUP
+
+    _run_spec_setup(OPENTELEMETRY_SETUP)
+
+
 def _setup_alertmanager() -> None:
     from integrations.alertmanager.setup import ALERTMANAGER_SETUP
 
@@ -784,6 +808,10 @@ _HANDLERS: dict[str, Any] = {
     "aws": _setup_aws,
     "betterstack": _setup_betterstack,
     "coralogix": _setup_coralogix,
+    "victoriametrics": _setup_victoriametrics,
+    "yugabytedb": _setup_yugabytedb,
+    "aerospike": _setup_aerospike,
+    "opentelemetry": _setup_opentelemetry,
     "datadog": _setup_datadog,
     "groundcover": _setup_groundcover,
     "grafana": _setup_grafana,

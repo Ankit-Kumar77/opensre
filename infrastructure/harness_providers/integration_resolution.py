@@ -304,7 +304,9 @@ def _resolved_message(resolved: dict[str, Any]) -> str:
 def _resolve_from_local_sources() -> IntegrationResolutionResult:
     adapters = _adapters()
     store_integrations = adapters.load_integrations()
-    env_integrations = adapters.load_env_integrations() if not store_integrations else []
+    env_integrations = (
+        adapters.load_env_integrations() if is_standalone_cli() or not store_integrations else []
+    )
     integrations = adapters.merge_local_integrations(store_integrations, env_integrations)
     if not integrations:
         return IntegrationResolutionResult(

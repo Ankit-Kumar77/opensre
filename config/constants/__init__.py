@@ -494,6 +494,7 @@ if TYPE_CHECKING:
     from config.constants.memory import (
         OPENSRE_MEMORY_GATEWAY_ENABLED_ENV as OPENSRE_MEMORY_GATEWAY_ENABLED_ENV,
     )
+    from config.constants.metrics_endpoints import METRICS_ENDPOINTS as METRICS_ENDPOINTS
     from config.constants.mongodb import (
         MONGODB_AUTH_SOURCE_ENV as MONGODB_AUTH_SOURCE_ENV,
     )

@@ -1,0 +1,55 @@
+from typing import Any
+
+from core.domain.types.tools import ToolSurface
+from core.tool import BaseTool, EvidenceType, SideEffectLevel
+from integrations.aerospike.client import AerospikeClient
+from integrations.metrics_endpoint import MetricsEndpoint
+
+
+class AerospikeMetricsTool(BaseTool):
+    """Read a current Aerospike exporter snapshot for cluster and namespace metrics."""
+
+    name = "aerospike_metrics"
+    source = "aerospike"
+    description = "Read a current Aerospike exporter snapshot for cluster and namespace metrics."
+    requires = ["aerospike"]
+    surfaces = (ToolSurface.ACTION, ToolSurface.CHAT)
+    evidence_type = EvidenceType.METRICS
+    side_effect_level = SideEffectLevel.READ_ONLY
+    injected_params = ["endpoint"]
+    input_schema = {
+        "type": "object",
+        "properties": {
+            "metric": {
+                "type": "string",
+                "default": "",
+                "description": "Optional metric name prefix, empty for first 50 samples.",
+            }
+        },
+        "required": [],
+        "additionalProperties": False,
+    }
+    outputs = {"samples": "Bounded metric observations with selected labels."}
+
+    def is_available(self, sources: dict[str, Any]) -> bool:
+        return self.extract_params(sources)["endpoint"] is not None
+
+    def extract_params(self, sources: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return {"endpoint": MetricsEndpoint.parse(sources.get(self.source) or {})}
+        except ValueError:
+            return {"endpoint": None}
+
+    def run(
+        self, endpoint: MetricsEndpoint | None = None, metric: str = "", **_kwargs: Any
+    ) -> dict[str, Any]:
+        if not isinstance(endpoint, MetricsEndpoint):
+            return {
+                "source": self.source,
+                "available": False,
+                "error": "Configure Aerospike exporter first.",
+            }
+        return {"source": self.source, **AerospikeClient(endpoint).read(metric)}
+
+
+aerospike_metrics = AerospikeMetricsTool()
