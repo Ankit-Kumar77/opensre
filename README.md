@@ -104,8 +104,10 @@ Open the shell directly without an OpenSRE account. Use `/setup` inside the shel
 ```bash
 uv run --frozen opensre setup
 uv run --frozen opensre integrations setup kubernetes
-uv run --frozen opensre ask "why did checkout latency increase today?"
+uv run --frozen opensre investigate --minutes 30 "Why did checkout latency increase?"
 ```
+
+Use [read-only investigations](docs/custom-investigations.mdx) for a cited incident report. Add the global `--json` flag before `investigate` for automation. The separate `ask` command and interactive shell retain their own tool permissions.
 
 The shell opens before you choose a model. Investigations require a working provider. For a local model, select Ollama and an installed tool-capable model. Cloud providers and integrations may require credentials. Connect only the services you need and use read-only credentials for diagnosis.
 

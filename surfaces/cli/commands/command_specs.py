@@ -28,6 +28,11 @@ class CommandSpec:
 # the real Click object and fails if these drift.
 COMMAND_SPECS: tuple[CommandSpec, ...] = (
     CommandSpec(
+        "investigate",
+        "Investigate an incident with read-only diagnostics and cited findings.",
+        "surfaces.cli.commands.investigate:investigate_command",
+    ),
+    CommandSpec(
         "ask",
         "Run one configured OpenSRE agent request and exit.",
         "surfaces.cli.commands.ask:ask_command",

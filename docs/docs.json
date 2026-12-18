@@ -42,6 +42,7 @@
             "group": "First steps",
             "pages": [
               "quickstart",
+              "custom-investigations",
               "interactive-shell-commands",
               "interactive-shell-assistant",
               "goals"
