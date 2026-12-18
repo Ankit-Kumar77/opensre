@@ -1,10 +1,10 @@
-"""Shared process boot for CLI, gateway, web, and scheduler hosts.
+"""Shared process boot for CLI, embedded, and scheduler hosts.
 
 A profile names the steps it wants; this module owns the order they run in. One
 ordered table rather than a branch per step, so adding a step is a table entry
 and a profile cannot invent a different sequence.
 
-Does **not** configure gateway or CLI logging — that stays with the surface
+Does **not** configure CLI logging — that stays with the surface
 composition root (``GatewayController.configure_logging``, CLI stderr).
 
 Does **not** construct :class:`~core.agent_harness.turns.headless_agent.HeadlessAgent`
@@ -39,8 +39,6 @@ class ProcessName(StrEnum):
     """
 
     CLI = "cli"
-    GATEWAY = "gateway"
-    WEB = "web"
     SCHEDULER_WORKER = "scheduler_worker"
     SCHEDULED_COMMAND = "scheduled_command"
     EMBEDDED = "embedded"
@@ -50,8 +48,6 @@ class SentryEntrypoint(StrEnum):
     """The ``entrypoint`` tag Sentry groups a process's events under."""
 
     CLI = "cli"
-    GATEWAY = "gateway"
-    WEBAPP = "webapp"
     SCHEDULER = "scheduler"
 
 
@@ -81,30 +77,10 @@ CLI_PROFILE: Final = ProcessProfile(
     # CLI owns Sentry (update tolerates a missing SDK) and Rich product adapters.
     steps=frozenset({BootStep.ENV}),
 )
-GATEWAY_PROFILE: Final = ProcessProfile(
-    name=ProcessName.GATEWAY,
-    steps=frozenset(
-        {
-            BootStep.ENV,
-            BootStep.SENTRY,
-            BootStep.HARNESS_ADAPTERS,
-            BootStep.CAPABILITY_WARNINGS,
-            BootStep.PRELOAD_LLM,
-        }
-    ),
-    sentry_entrypoint=SentryEntrypoint.GATEWAY,
-)
-WEB_PROFILE: Final = ProcessProfile(
-    name=ProcessName.WEB,
-    steps=frozenset({BootStep.ENV, BootStep.SENTRY, BootStep.HARNESS_ADAPTERS}),
-    sentry_entrypoint=SentryEntrypoint.WEBAPP,
-)
 SCHEDULER_WORKER_PROFILE: Final = ProcessProfile(
     name=ProcessName.SCHEDULER_WORKER,
     # Dedicated blocking scheduler process (`opensre cron start`). Owns its
-    # Sentry entrypoint and installs runners at boot. Gateway co-hosts the
-    # scheduler differently: GATEWAY_PROFILE + late install_scheduler_runners
-    # in GatewayController.start_scheduler — do not confuse the two.
+    # Sentry entrypoint and installs runners at boot.
     steps=frozenset(
         {
             BootStep.ENV,
@@ -213,13 +189,11 @@ __all__ = [
     "BootStep",
     "CLI_PROFILE",
     "EMBEDDED_PROFILE",
-    "GATEWAY_PROFILE",
     "ProcessName",
     "ProcessProfile",
     "SCHEDULED_COMMAND_PROFILE",
     "SCHEDULER_WORKER_PROFILE",
     "SentryEntrypoint",
-    "WEB_PROFILE",
     "configure_process",
     "reset_process_runtime_for_tests",
 ]

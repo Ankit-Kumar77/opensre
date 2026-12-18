@@ -156,7 +156,6 @@ include = [
   "bootstrap*",
   "config*",
   "core*",
-  "gateway*",
   "infrastructure*",
   "integrations*",
   "surfaces*",
@@ -179,14 +178,12 @@ paths = [
   "bootstrap",
   "config",
   "core",
-  "gateway",
   "infrastructure",
   "integrations",
   "surfaces",
   "tools",
 ]
 exclude = [
-  "gateway/tests/",
 ]
 ignore_decorators = [
   "@*.command",          # Click / Typer subcommands

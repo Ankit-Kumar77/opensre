@@ -1,4 +1,4 @@
-"""Cross-surface contract: CLI, REPL, and gateway share one service seam.
+"""Cross-surface contract: CLI and REPL share one service seam.
 
 Fails when a surface stops calling ``get_sync_status`` / ``run_remote_sync``
 or when the command name diverges across adapters.
@@ -14,7 +14,6 @@ import pytest
 from click.testing import CliRunner
 
 from surfaces.cli.app import cli
-from surfaces.gateway_entry import gateway_slash_ports_factory
 from surfaces.interactive_shell.command_registry import SLASH_COMMANDS
 from surfaces.interactive_shell.command_registry.help import _help_sections
 from tools.interactive_shell.shared.slash_catalog import MCP_BY_COMMAND
@@ -53,7 +52,6 @@ def test_command_names_align_across_surfaces() -> None:
     assert "remote-sync" in cli.list_commands(ctx)
     assert "/remote-sync" in SLASH_COMMANDS
     assert "/remote-sync" in MCP_BY_COMMAND
-    assert gateway_slash_ports_factory().command_exists("/remote-sync")
 
 
 def test_help_lists_remote_sync_for_repl() -> None:

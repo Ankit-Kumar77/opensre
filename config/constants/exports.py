@@ -8,19 +8,10 @@ from config.package_exports import bind_package_exports
 # those modules; ``__getattr__`` loads one leaf the first time a name is used.
 EXPORTS: dict[str, str] = {
     "METRICS_ENDPOINTS": "metrics_endpoints",
+    "ALERT_STOP_TIMEOUT_SECONDS": "alert_listener",
     "CUSTOM_HOME_NAME": "standalone",
     "NO_TELEMETRY_ENV": "standalone",
     "PROMPT_LOG_DISABLED_ENV": "standalone",
-    # account
-    "OPENSRE_ACCOUNT_FILENAME": "account",
-    "OPENSRE_ACCOUNT_HTTP_TIMEOUT_SECONDS": "account",
-    "OPENSRE_ACCOUNT_LLM_BASE_PATH": "account",
-    "OPENSRE_ACCOUNT_METADATA_PATH_ENV": "account",
-    "OPENSRE_ACCOUNT_SESSION_PATH": "account",
-    "OPENSRE_ACCOUNT_TOKEN_ENV": "account",
-    "OPENSRE_APP_URL_DEFAULT": "account",
-    "OPENSRE_APP_URL_DEV": "account",
-    "OPENSRE_APP_URL_ENV": "account",
     # alertmanager
     "ALERTMANAGER_BEARER_TOKEN_ENV": "alertmanager",
     "ALERTMANAGER_PASSWORD_ENV": "alertmanager",
@@ -61,11 +52,7 @@ EXPORTS: dict[str, str] = {
     "BETTERSTACK_SOURCES_ENV": "betterstack",
     "BETTERSTACK_USERNAME_ENV": "betterstack",
     # billing
-    "CREDITS_HTTP_TIMEOUT_SECONDS": "billing",
-    "MACHINE_SECRET_ENV": "billing",
     "ORGANIZATION_ID_ENV": "billing",
-    "USAGE_SECRET_ENV": "billing",
-    "WEBAPP_URL_ENV": "billing",
     # buzz
     "BUZZ_AUTH_TAG_ENV": "buzz",
     "BUZZ_DEFAULT_CHANNEL_ENV": "buzz",
@@ -103,20 +90,6 @@ EXPORTS: dict[str, str] = {
     "REMOTE_SYNC_PROFILE_ENV": "filestorage",
     "REMOTE_SYNC_PROVIDER_ENV": "filestorage",
     "REMOTE_SYNC_REGION_ENV": "filestorage",
-    # gateway
-    "ATTACHMENT_MAX_FILE_CHARS": "gateway",
-    "ATTACHMENT_MAX_TOTAL_CHARS": "gateway",
-    "CREDITS_DENIED_MESSAGE": "gateway",
-    "DEFAULT_MAX_CONVERSATION_LOCKS": "gateway",
-    "DEFAULT_STOP_TIMEOUT_SECONDS": "gateway",
-    "NEW_SESSION_MESSAGE": "gateway",
-    "NO_ACTIVE_TURN_MESSAGE": "gateway",
-    "SCHEDULER_RELOAD_JOIN_TIMEOUT_SECONDS": "gateway",
-    "TURN_ERROR_MESSAGE": "gateway",
-    "TURN_TIMEOUT_MESSAGE": "gateway",
-    "UNAUTHORIZED_MESSAGE": "gateway",
-    "USER_STOP_MESSAGE": "gateway",
-    "WEB_STOP_TIMEOUT_SECONDS": "gateway",
     # git
     "OPENSRE_COMMIT_COAUTHOR_EMAIL": "git",
     "OPENSRE_COMMIT_COAUTHOR_NAME": "git",
@@ -287,7 +260,6 @@ EXPORTS: dict[str, str] = {
     "RELEASE_STAGE": "product",
     "RELEASE_STAGE_BANNER": "product",
     "RELEASES_API_URL_ENV": "product",
-    "SIGN_IN_PROMPT": "product",
     "UV_RUN_RECURSION_DEPTH_ENV": "product",
     "WELCOME_DESCRIPTION": "product",
     "WELCOME_TITLE": "product",
@@ -332,8 +304,6 @@ EXPORTS: dict[str, str] = {
     "OPENSRE_ALLOW_NETWORK_ENV": "runtime_metadata",
     "OPENSRE_WORKSPACE_REPO_ENV": "runtime_metadata",
     "WORKSPACE_REPO_ENV_KEYS": "runtime_metadata",
-    # scheduler
-    "OPENSRE_GATEWAY_HOST_SCHEDULER_ENV": "scheduler",
     # secrets
     "CREDENTIAL_FALLBACK_FILENAME": "secrets",
     "OPENSRE_DISABLE_KEYRING_ENV": "secrets",
@@ -396,9 +366,6 @@ EXPORTS: dict[str, str] = {
     "TEMPORAL_BASE_URL_ENV": "temporal",
     "TEMPORAL_NAMESPACE_ENV": "temporal",
     # tenancy
-    "CREDENTIALS_API_URL_ENV": "tenancy",
-    "CREDENTIALS_BOOTSTRAP_SECRET_ARN_ENV": "tenancy",
-    "INTEGRATIONS_SECRET_ARN_ENV": "tenancy",
     "INTEGRATIONS_STORE_PATH_ENV": "tenancy",
     # tooling
     "DEFAULT_APPROVAL_EXPIRY_SECONDS": "tooling",

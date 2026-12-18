@@ -12,16 +12,15 @@ from typing import Final
 #: The CLI command identity (lowercase, matches the ``opensre`` executable).
 PRODUCT_NAME: Final[str] = "opensre"
 
-#: The brand name for display headers (launch banner, sign-in screen).
+#: The brand name for display headers (launch banner).
 PRODUCT_DISPLAY_NAME: Final[str] = "OpenSRE"
 
-#: Sign-in / welcome screen copy, shown when the shell requires login.
+#: Welcome copy for the terminal banner.
 WELCOME_TITLE: Final[str] = "Welcome to OpenSRE CLI"
 WELCOME_DESCRIPTION: Final[str] = (
     "OpenSRE is an AI-powered DevOps agent that diagnoses, fixes and "
     "optimizes your production software."
 )
-SIGN_IN_PROMPT: Final[str] = "Sign in or create an OpenSRE account to use the interactive shell."
 
 #: Release maturity, as users see it. Keep in step with the README badge.
 RELEASE_STAGE: Final[str] = "Public Alpha"
@@ -48,7 +47,6 @@ __all__ = [
     "RELEASES_API_URL_ENV",
     "RELEASE_STAGE",
     "RELEASE_STAGE_BANNER",
-    "SIGN_IN_PROMPT",
     "UV_RUN_RECURSION_DEPTH_ENV",
     "WELCOME_DESCRIPTION",
     "WELCOME_TITLE",

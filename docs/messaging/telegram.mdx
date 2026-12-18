@@ -1,11 +1,11 @@
 ---
 title: "Telegram"
-description: "Chat with the agent and deliver alerts and reports to a Telegram chat or channel."
+description: "Deliver alerts and reports to a Telegram chat or channel."
 ---
 
 ## Overview
 
-OpenSRE's Telegram integration delivers agent messages, scheduled reports, and alarms to any chat your bot has been added to — useful for mobile-first on-call rotations and personal alerting. With the gateway running, you can also DM the agent for two-way chat.
+OpenSRE's Telegram integration delivers agent messages, scheduled reports, and alarms to any chat your bot has been added to — useful for mobile-first on-call rotations and personal alerting.
 
 Start the interactive shell with `opensre` (no subcommand). Slash commands below are run from that REPL.
 
@@ -43,14 +43,12 @@ Setup confirms the bot can *see* the chat, not that it may post there. For a cha
 ```bash
 TELEGRAM_BOT_TOKEN=<numeric-id>:<token-secret>
 TELEGRAM_DEFAULT_CHAT_ID=<chat-id>
-TELEGRAM_ALLOWED_USERS=123456789   # for two-way gateway chat
 ```
 
 | Variable | Description |
 | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | Bot HTTP API token from BotFather. Required. |
 | `TELEGRAM_DEFAULT_CHAT_ID` | Default delivery destination. Required for delivery to work. |
-| `TELEGRAM_ALLOWED_USERS` | Comma-separated **numeric** user ids allowed for gateway chat. |
 
 <Note>
 **Credential resolution.** Telegram delivery surfaces resolve the bot token from the integration store first, then `resolve_env_credential("TELEGRAM_BOT_TOKEN")` (process env, then the credentials file). Chat id is non-secret: `--chat-id` → store `default_chat_id` → `TELEGRAM_DEFAULT_CHAT_ID` env (plain `os.getenv`).
@@ -139,81 +137,9 @@ The tool resolves the bot token from the integration store, then `resolve_env_cr
 
 Delivery is an external side effect. Its result includes a stable `status`, `sent`, `error_type`, `chat_id`, `reply_to_message_id`, and `message_length` shape so follow-up tool calls can tell configuration failures from Telegram delivery failures.
 
-### Two-way chat gateway (DM text)
-
-> **Skip this if you only need outbound delivery** (alerts, cron reports). Setup + verify are sufficient for that.
-
-v1 supports **text-only direct messages** (no groups, voice, or attachments).
-
-#### Allow your Telegram user
-
-Find your **numeric user id** with [@userinfobot](https://t.me/userinfobot), then:
-
-```bash
-opensre messaging allow -p telegram -u 123456789
-# or: TELEGRAM_ALLOWED_USERS=123456789
-```
-
-Interactive shell: `/messaging allow -p telegram -u 123456789`.
-
-<Warning>
-  Use the **numeric user id** (Telegram's `from.id`), not a `@username` and not the bot handle. Inbound authorization only ever matches the numeric id. The CLI rejects non-numeric Telegram ids, but older entries may still be wrong — check with `/messaging status -p telegram`.
-</Warning>
-
-#### DM pairing (optional)
-
-```bash
-opensre messaging pair -p telegram
-```
-
-Then DM your bot and send `/pair <code>`.
-
-```bash
-opensre messaging status -p telegram
-opensre messaging revoke -p telegram -u 123456789
-```
-
-#### Start the gateway daemon
-
-```bash
-opensre gateway start
-```
-
-| Command | What it does |
-| --- | --- |
-| `opensre gateway start` | Start the daemon (web, Telegram chat, task scheduler) |
-| `opensre gateway start -f` | Run attached to the terminal instead |
-| `opensre gateway status` | Show the daemon and each component's state |
-| `opensre gateway logs [-n N] [-f]` | Print (or follow) the daemon logs |
-| `opensre gateway stop` | Stop the daemon |
-
-Also available in the REPL via `/gateway start|status|logs|stop`.
-
-Logs: `~/.opensre/gateway/gateway.log`. If Telegram is not configured the daemon still runs the other components and status shows `telegram: not configured`.
-
-The gateway uses long polling — no public HTTPS URL or port forwarding is required for local use. Built-in commands: `/new`, `/help`, `/pair <code>`.
-
-The gateway uses the same headless agent harness as the interactive shell: the agent grounds its prompt in your configured integrations and calls their tools to answer.
-
-Cron deliveries use the outbound-only path — they do not require the gateway process.
-
-#### Deploying the gateway to a remote host
-
-Running the gateway on a server with `make deploy-gateway` (EC2) is different from local use: **the remote host cannot read your local machine's keychain**. Guided setup stores the bot token (and your LLM API key) in the system keyring, which does not travel to the deployed instance.
-
-So `make deploy-gateway` validates that the required secrets are present as **plaintext env vars** in `.env`:
-
-```bash
-TELEGRAM_BOT_TOKEN=<numeric-id>:<token-secret>
-TELEGRAM_ALLOWED_USERS=123456789
-ANTHROPIC_API_KEY=...                    # or your provider's key env
-```
-
-If deploy reports `MISSING: TELEGRAM_BOT_TOKEN` even though local setup succeeded, copy the values into `.env` (or `.env.deploy.example`) for the deploy.
-
 ### Scheduled delivery
 
-Configure Telegram first (setup + verify — the gateway is **not** required).
+Configure Telegram first (setup and verify).
 
 #### Cron (recurring reports)
 

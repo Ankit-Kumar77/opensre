@@ -60,27 +60,6 @@ def test_registered_fetcher_is_invoked() -> None:
     assert result == [{"service": "grafana", "config": {}}]
 
 
-def test_reset_restores_webapp_vault_fetcher_default() -> None:
-    # Arrange: register a distinctive fetcher that must not survive a reset —
-    # if it leaks, every later test sees this instead of the noop default.
-    def _sentinel_vault() -> list[dict[str, object]]:
-        return [{"service": "leaked-vault-marker"}]
-
-    harness_providers.IntegrationResolutionAdapters(fetch_webapp_vault=_sentinel_vault).install()
-    assert (
-        harness_providers.integration_resolution._adapters().fetch_webapp_vault is _sentinel_vault
-    )
-
-    # Act
-    harness_providers.reset_harness_providers()
-
-    # Assert: the noop default is restored, not the leaked sentinel.
-    assert (
-        harness_providers.integration_resolution._adapters().fetch_webapp_vault
-        is harness_providers.integration_resolution._default_fetch_webapp_vault
-    )
-
-
 def test_install_harness_providers_wires_catalog_and_registry() -> None:
     output_boundary.install_harness_providers()
 
@@ -134,7 +113,6 @@ def test_install_harness_providers_wires_soc_registries() -> None:
     assert secondary_tool_sources() == frozenset()
     assert "kube_namespace" not in alert_detail_field_names()
     assert harness_providers.action_prompt_vendor_fragments() == ""
-    assert harness_providers.gateway_persona_fragments() == ""
     prefix, remainder = harness_providers.strip_message_context_prefix("[Slack channel_id=C1]\nyes")
     assert prefix == ""
     assert remainder.startswith("[Slack")
@@ -147,7 +125,6 @@ def test_install_harness_providers_wires_soc_registries() -> None:
     assert "kube_namespace" in alert_detail_field_names()
     assert "slack_send_message" in harness_providers.action_prompt_vendor_fragments()
     assert "telegram_send_message" in harness_providers.action_prompt_vendor_fragments()
-    assert "colleague in Slack" in harness_providers.gateway_persona_fragments()
     prefix, remainder = harness_providers.strip_message_context_prefix("[Slack channel_id=C1]\nyes")
     assert prefix.startswith("[Slack")
     assert remainder.strip() == "yes"

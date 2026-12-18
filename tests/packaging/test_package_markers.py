@@ -26,7 +26,6 @@ _SHIPPED_ROOTS = (
     "bootstrap",
     "config",
     "core",
-    "gateway",
     "integrations",
     "infrastructure",
     "tools",

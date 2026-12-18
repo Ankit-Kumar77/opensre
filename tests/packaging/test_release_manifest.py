@@ -207,7 +207,7 @@ def test_infrastructure_data_still_covers_real_infrastructure_code() -> None:
     }
 
     assert Path("infrastructure/deployment/packaging/release_manifest.py") in relative_paths
-    assert Path("infrastructure/deployment/ec2/telegram_gateway/README.md") in relative_paths
+    assert not any("telegram_gateway" in path.parts for path in relative_paths)
 
 
 def test_spec_bundles_infrastructure_via_the_filtered_helper() -> None:

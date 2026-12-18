@@ -1,14 +1,4 @@
-"""Hydrate the local integration store from a Secrets Manager v2 payload.
-
-Peer of :mod:`integrations.credentials_api`: the transport differs — a silo's
-task role reads one pinned secret ARN instead of calling the webapp over
-HTTPS — but the payload contract (IntegrationStore v2) and the resulting local
-store are identical. The webapp owns the secret's contents; it writes them
-through the control plane, which rolls the silo so this runs again at boot.
-
-Errors carry a generic message: the caller logs them, and a validation failure
-must never echo a credential back into the log stream.
-"""
+"""Load local integration credentials from a Secrets Manager v2 payload."""
 
 from __future__ import annotations
 

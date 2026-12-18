@@ -539,7 +539,6 @@ RULES: tuple[PathRule, ...] = (
     PathRule("tools/system/fleet_monitoring/", ("tests/agent/", "tests/fleet_monitoring/")),
     PathRule("surfaces/cli/", ("tests/cli/",)),
     PathRule("surfaces/interactive_shell/", ("tests/interactive_shell/",)),
-    PathRule("gateway/", ("gateway/tests/",)),
     PathRule("tools/", ("tests/tools/",)),
     PathRule("infrastructure/analytics/", ("tests/analytics/",)),
     # Without this rule a change under infrastructure/filestorage/ matches nothing,
@@ -554,12 +553,7 @@ RULES: tuple[PathRule, ...] = (
     PathRule("opensre.spec", ("tests/packaging/",)),
     PathRule("infrastructure/deployment/packaging/", ("tests/packaging/",)),
     PathRule("infrastructure/safety/sandbox/", ("tests/sandbox/",)),
-    PathRule(
-        "infrastructure/deployment/ec2/",
-        ("tests/infrastructure/deployment/ec2/",),
-    ),
     PathRule("infrastructure/safety/auth/", ("tests/infrastructure/safety/auth/",)),
-    PathRule("gateway/web/webapp.py", ("gateway/tests/web/test_webapp.py",)),
     # Repo-wide config
     PathRule("pyproject.toml", (), always_escalate=True),
     PathRule("uv.lock", (), always_escalate=True),

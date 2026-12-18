@@ -1,64 +1,12 @@
 ---
-title: "HTTP API"
-slug: "api"
-description: "Health checks and alert intake over HTTP."
+title: "Optional CLI alert listener"
+description: "Queue alerts for an active terminal session."
 ---
 
-The OpenSRE backend serves one HTTP API (FastAPI, `gateway/web/webapp.py`). All
-routes live on a single port (default `8000`). To drive the agent in-process
-from your own code instead, see the [Python API](/python-api). In production, always call the
-API over HTTPS — deploy behind a TLS-terminating load balancer (the backend is
-Terraform-managed, separately from this repo).
+The interactive shell starts without an HTTP listener. To opt in, set `OPENSRE_ALERT_LISTENER_ENABLED=1` before starting the shell. It binds to loopback and chooses a free port by default. The terminal prints the address on startup.
 
-In production, terminate TLS at a load balancer or reverse proxy in front of
-the application.
+- `OPENSRE_ALERT_LISTENER_HOST` and `OPENSRE_ALERT_LISTENER_PORT` optionally set the bind address and port.
+- `OPENSRE_ALERT_LISTENER_TOKEN` optionally sets a bearer token. Send it in the Authorization header. Keep the listener on loopback unless you have configured trusted transport and access controls.
+- `GET /healthz` checks the listener. `POST /alerts` accepts a JSON alert for the current session. The request size limit is 1 MiB.
 
-## Authentication
-
-| Routes | Caller | Authentication |
-| --- | --- | --- |
-| `POST /alerts` | Machines (alert sources, CI, schedulers) | Set `OPENSRE_ALERT_LISTENER_TOKEN` and send `Authorization: Bearer <token>`. If unset, only loopback callers are accepted. |
-| `GET /`, `/health`, `/ok`, `/healthz`, `/readyz` | Health probes | None |
-
-## Health
-
-| Route | Behavior |
-| --- | --- |
-| `GET /healthz` | Liveness. Always returns `{"status": "ok"}`. |
-| `GET /readyz` | Readiness after gateway startup. Returns `503` with `{"status": "not_ready"}` until ready. |
-| `GET /`, `/health`, `/ok` | LLM configuration check. Returns version and `llm_configured`. Status is `503` until an LLM is configured. |
-
-```bash
-curl https://<host>/healthz
-curl https://<host>/readyz
-curl https://<host>/health
-```
-
-## Alert intake
-
-Enqueue an alert for background handling. Returns `202`:
-
-```bash
-curl -X POST "https://<host>/alerts" \
-  -H "Authorization: Bearer $OPENSRE_ALERT_LISTENER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"text": "CPU above 90% on checkout-db", "source": "grafana"}'
-```
-
-Required field: `text`. Optional fields: `alert_name`, `severity`, `source`,
-`received_at`. Request bodies larger than 1 MiB return `413`.
-
-Queued alerts are picked up by the agent's alert inbox — the interactive shell
-surfaces them with `/alerts`, and chat gateways deliver them to the paired
-channel.
-
-## Status codes
-
-| Code | Meaning |
-| --- | --- |
-| `202` | Accepted (`POST /alerts`) |
-| `400` | Malformed JSON or missing required fields |
-| `401` | Missing or invalid bearer token |
-| `403` | Non-loopback caller without `OPENSRE_ALERT_LISTENER_TOKEN` |
-| `413` | Alert body larger than 1 MiB |
-| `503` | LLM not configured (`/health`) or gateway not ready (`/readyz`) |
+The listener has no dashboard, login page, documentation UI or remote investigation endpoint. Closing the session stops the listener. Use the [investigation command](/custom-investigations) for on-demand diagnosis.

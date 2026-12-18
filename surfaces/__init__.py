@@ -9,10 +9,6 @@ with OpenSRE:
 * :mod:`surfaces.entrypoint` — the ``opensre`` console script that composes
   the surfaces above; ``cli`` and ``interactive_shell`` never import each other
 
-Slack lives elsewhere: the inbound transport in :mod:`gateway.transports.slack` (the
-layering contract forbids ``gateway`` → ``surfaces`` imports), outbound
-delivery in :mod:`integrations.slack`.
-
 Layering rule: surfaces may import from ``core/``, ``tools/``,
 ``integrations/``, ``infrastructure/``. Nothing first-party may import from
 ``surfaces/`` (it sits at the top of the dependency stack).

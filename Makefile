@@ -5,8 +5,6 @@ export
 	verify-integrations verify-integrations-smoke check-docker \
 	grafana-local-up grafana-local-down grafana-local-seed \
 	dev docs-dev \
-	build-gateway-image deploy-gateway destroy-gateway \
-	install-gateway-on-new-server destroy-gateway-on-new-server \
 	test test-full test-cov test-scope test-cli-smoke test-turn-live test-grafana \
 	clean lint format-check format typecheck vulture \
 	check-imports check-cycles check-layers check-imports-strict check-layers-strict check help
@@ -36,7 +34,7 @@ USER_BASE := $(shell $(PYTHON) -m site --user-base)
 USER_BIN := $(if $(filter Windows_NT,$(OS)),$(USER_BASE)/Scripts,$(USER_BASE)/bin)
 export PATH := $(if $(wildcard .venv/bin),$(CURDIR)/.venv/bin:,$(if $(wildcard .venv/Scripts),$(CURDIR)/.venv/Scripts:))$(USER_BIN):$(PATH)
 
-PYTHON_SOURCE_PATHS := bootstrap config core gateway integrations infrastructure surfaces tools
+PYTHON_SOURCE_PATHS := bootstrap config core integrations infrastructure surfaces tools
 
 # Create venv and install dependencies (requires https://docs.astral.sh/uv/)
 install:
@@ -72,30 +70,11 @@ grafana-local-seed:
 	$(PYTHON) -m surfaces.cli.wizard.grafana_seed
 
 dev:
-	@echo "Run the health app with: uv run uvicorn gateway.web.webapp:app --reload --host 0.0.0.0 --port 8000"
+	uv run opensre
 
 docs-dev:
 	cd docs && mint dev
 
-
-# Gateway deploy (Telegram; AMI + systemd on EC2)
-# Step 1 — bake once per code change (launches temp EC2, installs opensre, snapshots AMI):
-build-gateway-image:
-	$(PYTHON) -m infrastructure.deployment.ec2.telegram_gateway.lifecycle build-server-image
-
-# Step 2 — launch gateway instance from pre-baked AMI (fast):
-deploy-gateway:
-	$(PYTHON) -m infrastructure.deployment.ec2.telegram_gateway.lifecycle deploy
-
-destroy-gateway:
-	$(PYTHON) -m infrastructure.deployment.ec2.telegram_gateway.lifecycle destroy
-
-# Gateway install on a new server (no pre-baked AMI — installs inline via SSM)
-install-gateway-on-new-server:
-	$(PYTHON) -m infrastructure.deployment.ec2.telegram_gateway.lifecycle install-on-new-server
-
-destroy-gateway-on-new-server:
-	$(PYTHON) -m infrastructure.deployment.ec2.telegram_gateway.lifecycle destroy-installed-server
 
 # Run fast tests
 test:
@@ -179,12 +158,6 @@ check: lint format-check typecheck check-imports test-full
 help:
 	@echo "Available commands:"
 	@echo ""
-	@echo "  GATEWAY DEPLOY (systemd, no Docker — gateway only)"
-	@echo "  make build-gateway-image - Build a server image with the gateway installed (saves the image id locally)"
-	@echo "  make deploy-gateway  - Start a gateway server from the image built above (fast)"
-	@echo "  make install-gateway-on-new-server  - Start a plain server and install the gateway on it (no image)"
-	@echo "  make destroy-gateway-on-new-server  - Tear down the server created by the command above"
-	@echo "  make destroy-gateway - Terminate gateway instance and clean up (set OPENSRE_GATEWAY_DESTROY_PURGE_AMI=1 to also deregister AMI)"
 	@echo ""
 	@echo "  LOCAL STACKS"
 	@echo "  make grafana-local-up - Start the local Grafana + Loki stack"

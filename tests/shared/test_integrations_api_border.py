@@ -28,12 +28,6 @@ _ALLOWED: dict[str, frozenset[str]] = {
     "core": frozenset(),
     "config": frozenset(),
     "infrastructure": frozenset({}),
-    "gateway": frozenset(
-        {
-            "integrations.telegram.delivery",
-            "integrations.telegram.formatting",
-        }
-    ),
     "bootstrap": frozenset(
         {
             "integrations.discord.scheduled_delivery",

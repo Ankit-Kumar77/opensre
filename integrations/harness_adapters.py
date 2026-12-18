@@ -17,13 +17,6 @@ def _setupable_services() -> tuple[str, ...]:
     return tuple(setup_services())
 
 
-def _fetch_webapp_vault() -> list[dict[str, Any]] | None:
-    """Webapp org integrations; the vault client imports on first use."""
-    import integrations.webapp_vault as webapp_vault
-
-    return webapp_vault.fetch_webapp_org_integrations()
-
-
 def register_harness_adapters() -> None:
     from infrastructure.harness_providers import IntegrationResolutionAdapters
     from integrations.catalog import (
@@ -44,7 +37,6 @@ def register_harness_adapters() -> None:
         merge_integrations_by_service=merge_integrations_by_service,
         configured_services=lambda: tuple(configured_integration_services()),
         setupable_services=_setupable_services,
-        fetch_webapp_vault=_fetch_webapp_vault,
     ).install()
 
     _register_vcs_repo_scope_providers()
@@ -56,7 +48,6 @@ def register_harness_adapters() -> None:
     _register_message_context_strippers()
     _register_alert_detail_fields()
     _register_secondary_tool_sources()
-    _register_gateway_persona()
     _register_preferred_evidence_sources()
 
 
@@ -178,17 +169,6 @@ def _register_secondary_tool_sources() -> None:
     # so the set is explicit and easy to audit in one place.
     for source in ("knowledge", "google_docs"):
         register_secondary_tool_source(source)
-
-
-def _register_gateway_persona() -> None:
-    from infrastructure.harness_providers import (
-        clear_gateway_persona_fragments,
-        register_gateway_persona_fragment,
-    )
-    from integrations.slack.gateway_persona import gateway_persona_prompt_fragment
-
-    clear_gateway_persona_fragments()
-    register_gateway_persona_fragment(gateway_persona_prompt_fragment)
 
 
 def _register_preferred_evidence_sources() -> None:

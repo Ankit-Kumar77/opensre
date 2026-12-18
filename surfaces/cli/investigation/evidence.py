@@ -7,7 +7,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from core.tool.execution import (
+from core.tool import (
     BeforeToolCallResult,
     ToolExecutionPatch,
     ToolExecutionRequest,

@@ -13,11 +13,11 @@ last column says whether peers may import each other.
 
 | Tier | Packages | May import | Must never import | Peer rule |
 | --- | --- | --- | --- | --- |
-| 1 (top) | `surfaces`, `gateway` | `bootstrap`, `tools`, `integrations`, `core`, `infrastructure`, `config` | — | Independent peers; must not import each other, except three tracked CLI/REPL gateway-command edges listed in `.importlinter.strict`. |
-| 2 | `bootstrap` | `tools`, `integrations`, `core`, `infrastructure`, `config` | `surfaces`, `gateway` | Composition root. The only package that may import `tools` **and** `integrations` together, because wiring needs both. |
-| 3 | `tools` | `core`, `infrastructure`, `config` | `surfaces`, `gateway`, `bootstrap` | Peer of `integrations`: must not import it. Existing edges are listed as debt in `.importlinter.strict`. |
-| 3 | `integrations` | `core`, `infrastructure`, `config` | `tools`, `surfaces`, `gateway`, `bootstrap` | Peer of `tools`: must not import it. |
-| 4 | `core`, `infrastructure` | `config` | `surfaces`, `gateway`, `bootstrap`, `tools`, `integrations` | Siblings: **may** cross-import each other. |
+| 1 (top) | `surfaces` | `bootstrap`, `tools`, `integrations`, `core`, `infrastructure`, `config` | — | The CLI and interactive shell are independent peers. |
+| 2 | `bootstrap` | `tools`, `integrations`, `core`, `infrastructure`, `config` | `surfaces` | Composition root. The only package that may import `tools` **and** `integrations` together, because wiring needs both. |
+| 3 | `tools` | `core`, `infrastructure`, `config` | `surfaces`, `bootstrap` | Peer of `integrations`: must not import it. Existing edges are listed as debt in `.importlinter.strict`. |
+| 3 | `integrations` | `core`, `infrastructure`, `config` | `tools`, `surfaces`, `bootstrap` | Peer of `tools`: must not import it. |
+| 4 | `core`, `infrastructure` | `config` | `surfaces`, `bootstrap`, `tools`, `integrations` | Siblings: **may** cross-import each other. |
 | 5 (bottom) | `config` | — (nothing first-party) | everything above | Independent — imports no other first-party package. |
 
 The shortcut: **dependencies point downward only.** A surface can reach all the
@@ -28,7 +28,6 @@ way down; `config` can reach nothing. The single deliberate exception is
 flowchart TD
     subgraph T1["Tier 1 — hosts"]
         SURFACES[surfaces]
-        GATEWAY[gateway]
     end
     subgraph T2["Tier 2 — composition root"]
         BOOT[bootstrap]
@@ -46,11 +45,8 @@ flowchart TD
     end
 
     SURFACES --> BOOT
-    GATEWAY --> BOOT
     SURFACES --> TOOLS
     SURFACES --> INTEGRATIONS
-    GATEWAY --> TOOLS
-    GATEWAY --> INTEGRATIONS
     BOOT --> TOOLS
     BOOT --> INTEGRATIONS
 
@@ -73,7 +69,7 @@ complete set of allowed edges.
 
 ## The layers in detail
 
-### Tier 1 — `surfaces` and `gateway`
+### Tier 1 — `surfaces`
 
 The entry points a human or an external system talks to. Nothing first-party
 may import from here, so a surface can be added or removed without touching the
@@ -89,33 +85,22 @@ layers below it.
   tables, prompts, banner, health and feedback rendering), `llm_setup/`,
   `error_handling/` — or a lower layer. `surfaces/entrypoint.py` is the
   `opensre` console script: it hands the CLI a `CliHost` (how to open the
-  shell, how to run the gateway attached) and hands the shell the CLI's Click
-  group for grounding, so composition happens in one place above both. Slack is not a surface: its inbound
-  transport lives in `gateway/transports/slack`, outbound delivery in
-  `integrations/slack`.
-- **`gateway/`** — the standalone messaging gateway for inbound chat platforms
-  (`gateway/transports/{telegram,slack,discord,buzz}`), plus the FastAPI
-  `gateway/web/` surface (health, alert intake) and the
-  shared per-turn machinery in `gateway/core/{session,storage,middleware}`
-  (`middleware/` holds the inbound-decision, identity, and approval steps every
-  transport composes). A peer of `surfaces`, not a child.
+  shell) and hands the shell the CLI command catalog for grounding.
+  Slack delivery lives in the Slack integration.
 
 ### Tier 2 — `bootstrap`
 
-The **composition root** for process and harness wiring. Hosts (`surfaces`,
-`gateway`) cannot import each other, and `tools` / `integrations` are peers that
-must not import each other — yet registering harness adapters needs both
-capability packages. `bootstrap/` is the only package allowed to import `tools`
-**and** `integrations` together.
+The **composition root** for process and harness wiring. Bootstrap registers
+adapters across tools and integrations while keeping those two packages independent.
 
 Every entrypoint boots through `configure_process(<profile>)` from
-`bootstrap/process.py`: a profile (CLI, gateway, web, scheduler worker,
+`bootstrap/process.py`: a profile (CLI, scheduler worker,
 embedded) selects which boot steps run, and the step order is fixed by this
 package — profiles cannot invent a different sequence. Adapter and
 scheduler-runner registration lives in `bootstrap/adapters.py` and nowhere
-else; surfaces and gateway used to keep peer copies — do not reintroduce them.
+else.
 
-Host-owned concerns stay out of this package: CLI/gateway logging, Rich product
+Host-owned concerns stay out of this package: CLI logging, Rich product
 ports, CLI’s update-tolerant Sentry init.
 
 ### Tier 3 — `tools` and `integrations`
@@ -162,10 +147,9 @@ The shared runtime and cross-cutting services the capability layer is built on.
 - **`infrastructure/`** — cross-cutting services with no agent logic of their
   own: guardrails, masking, sandbox, analytics, auth, notifications,
   observability, scheduler, deployment, and the shared **turn host**
-  (`turn_host`) — the single `TurnRunner` the interactive shell and every
-  gateway transport run turns through, so the two entry paths cannot drift.
+  (`turn_host`) — the single `TurnRunner` used by the interactive shell.
   Deploy-time assets live under
-  `infrastructure/deployment/` (EC2/packaging Python tooling plus the
+  `infrastructure/deployment/` (packaging tooling plus the
   `cloudflare_install_proxy` edge worker); these are not imported by the app.
 
 These two are the one bidirectional pair by design: `core` reaches `infrastructure`
@@ -197,7 +181,7 @@ flowchart LR
     C --> F["infrastructure\n guardrails, masking, observability"]
 ```
 
-1. The shell (or a gateway transport) hands the message to the shared agent
+1. The shell hands the message to the shared agent
    harness in `core/agent_harness` — the surface never runs agent logic itself.
 2. The harness runs the ReAct agent (`core/agent`): think → call tools →
    observe, under the context budget.
@@ -206,20 +190,6 @@ flowchart LR
    around every call.
 4. The answer flows back up to the surface, which owns how it is presented or
    delivered.
-
-### An inbound gateway message
-
-```mermaid
-flowchart LR
-    A["gateway/transports\n inbound chat message"] --> B["gateway/core session + storage\n resolve conversation state"]
-    B --> C["tools + core\n run the requested capability"]
-    C --> D["infrastructure\n notifications, observability"]
-```
-
-`gateway` receives a message, resolves session state from its own storage, then
-composes the same tier-3 capability code a surface would (after shared
-`bootstrap` process boot) — without ever importing `surfaces`, since the two
-are independent tier-1 peers.
 
 ## Related docs
 

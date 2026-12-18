@@ -262,7 +262,7 @@ def _should_capture_cli_exception(exc: click.ClickException) -> bool:
 
 
 def main(argv: list[str] | None = None, *, host: CliHost | None = None) -> int:
-    """Run the CLI; ``host`` supplies what only the process entrypoint can (shell, gateway)."""
+    """Run the CLI; ``host`` supplies what only the process entrypoint can (shell launch)."""
     ensure_utf8_stdio()
     cli_argv = list(sys.argv[1:] if argv is None else argv)
     if is_fast_version_invocation(cli_argv):

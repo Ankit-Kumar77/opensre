@@ -18,7 +18,7 @@ def _configure_slack() -> tuple[str, str]:
         intro=(
             "\n[bold]Slack Integration[/bold]\n"
             "Provide a webhook URL for outbound delivery, Socket Mode tokens "
-            "(xoxb- + xapp-) for two-way gateway chat, or both.\n"
+            "(xoxb- + xapp-) for Slack integration, or both.\n"
         ),
     )
 

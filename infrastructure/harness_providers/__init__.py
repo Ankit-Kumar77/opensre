@@ -3,9 +3,7 @@
 The layer contract forbids ``core/agent_harness`` from importing ``integrations``
 or ``tools``. Their behavior reaches the harness through the role-named modules
 in this package: adapters register at process boot via
-:func:`bootstrap.adapters.install_harness_adapters` (CLI, gateway, web, and
-embedded profiles). Do not reintroduce a second registration site in a surface
-or in :mod:`gateway.core.lifecycle.controller`.
+:func:`bootstrap.adapters.install_harness_adapters` for CLI, embedded and scheduled work.
 """
 
 from __future__ import annotations
@@ -53,7 +51,6 @@ from infrastructure.harness_providers.integration_resolution import (
     RemoteIntegrationsFetcher,
     RemoteIntegrationsProvider,
     SetupableIntegrationServicesFn,
-    WebappVaultFetcherFn,
     configured_integration_services,
     fetch_remote_integrations,
     integration_setup_command,
@@ -77,11 +74,8 @@ from infrastructure.harness_providers.prompt_fragments import (
     assistant_prompt_vendor_fragments,
     clear_action_prompt_fragments,
     clear_assistant_prompt_fragments,
-    clear_gateway_persona_fragments,
-    gateway_persona_fragments,
     register_action_prompt_fragment,
     register_assistant_prompt_fragment,
-    register_gateway_persona_fragment,
 )
 from infrastructure.harness_providers.prompt_fragments import reset as _reset_prompt_fragments
 from infrastructure.harness_providers.repo_scope import (
@@ -169,13 +163,11 @@ __all__ = [
     "SubprocessPresenterProvider",
     "ToolSources",
     "VcsRepoScopeProvider",
-    "WebappVaultFetcherFn",
     "action_prompt_vendor_fragments",
     "assistant_prompt_vendor_fragments",
     "build_cli_client",
     "clear_action_prompt_fragments",
     "clear_assistant_prompt_fragments",
-    "clear_gateway_persona_fragments",
     "clear_message_context_prefix_strippers",
     "clear_metric_query_drafts",
     "clear_preferred_evidence_sources",
@@ -185,7 +177,6 @@ __all__ = [
     "enrich_resolved_with_repo_scopes",
     "fetch_remote_integrations",
     "flatten_cli_messages_to_prompt",
-    "gateway_persona_fragments",
     "integration_setup_command",
     "metric_cohort_resolved_for",
     "metric_query_draft_for",
@@ -194,7 +185,6 @@ __all__ = [
     "register_action_prompt_fragment",
     "register_assistant_prompt_fragment",
     "register_discovery_targets",
-    "register_gateway_persona_fragment",
     "register_message_context_prefix_stripper",
     "register_metric_cohort_resolver",
     "register_metric_query_draft",

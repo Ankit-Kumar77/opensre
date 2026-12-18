@@ -37,7 +37,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _FORBIDDEN_DIRECT: dict[str, frozenset[str]] = {
     "infrastructure": frozenset({"surfaces"}),
     "core": frozenset({"surfaces"}),
-    "gateway": frozenset({"surfaces"}),
     "integrations": frozenset({"tools", "surfaces"}),
     "tools": frozenset({"surfaces"}),
 }

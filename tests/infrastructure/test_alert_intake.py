@@ -31,7 +31,8 @@ def client() -> TestClient:
 
 
 def test_standalone_app_serves_only_health_and_alerts(client: TestClient) -> None:
-    # The shell's listener does not carry the gateway's investigation routes.
+    for path in ("/", "/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == HTTPStatus.NOT_FOUND
     assert client.get("/healthz").json() == {"status": "ok"}
     assert client.post("/investigate", json={"raw_alert": {}}).status_code == HTTPStatus.NOT_FOUND
 

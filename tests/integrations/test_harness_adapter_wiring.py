@@ -48,15 +48,6 @@ def test_assistant_prompt_fragments_cover_every_registered_vendor() -> None:
     assert "slack" in fragments.lower()
 
 
-def test_gateway_persona_fragment_is_registered() -> None:
-    # Act
-    persona = harness_providers.gateway_persona_fragments()
-
-    # Assert: the Slack teammate persona wording core no longer owns.
-    assert "AI production engineer" in persona
-    assert "never call it the 'interactive shell'" in persona
-
-
 def test_setupable_integration_services_come_from_cli_handlers() -> None:
     services = harness_providers.setupable_integration_services()
     assert "posthog_mcp" in services or "grafana" in services
@@ -137,6 +128,5 @@ def test_reset_clears_every_vendor_registry() -> None:
     # Assert: nothing vendor-specific survives into the next test.
     assert harness_providers.action_prompt_vendor_fragments() == ""
     assert harness_providers.assistant_prompt_vendor_fragments() == ""
-    assert harness_providers.gateway_persona_fragments() == ""
     assert harness_providers.preferred_evidence_sources_for("metric_read") == ()
     assert harness_providers.repo_scope._vcs_repo_scope_providers == []

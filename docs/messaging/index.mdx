@@ -1,35 +1,34 @@
 ---
 title: "Messaging"
-description: "Chat with the OpenSRE agent and receive scheduled reports via Slack, Discord, Telegram, Rocket.Chat, WhatsApp, Twilio SMS, Buzz, or email (SMTP)."
+description: "Deliver messages and scheduled reports using configured integrations."
 ---
 
 ## Overview
 
-OpenSRE can chat two-way on some platforms and post messages — agent replies and scheduled reports — through messaging and email. Pick the channel where your team already responds to incidents.
+This checkout supports outbound messages and reports. It does not host an inbound chat bot.
 
 ## Prerequisites
 
 - Admin or install rights on the platform you choose
-- An OpenSRE host that can reach the platform API (and run `opensre gateway start` for two-way chat)
+- An OpenSRE host that can reach the platform API
 
 ## Setup
 
-| Platform | Best for | Two-way chat? | Configured by | Setup time |
+| Platform | Best for | Delivery | Configured by | Setup time |
 | --- | --- | --- | --- | --- |
-| [**Slack**](/messaging/slack) | Teams already paged in Slack channels | ✅ Socket Mode chat via `opensre gateway start` (+ webhook delivery) | `opensre integrations setup slack` | ~10 min |
-| [**Discord**](/messaging/discord) | Communities and teams using Discord servers | ✅ Gateway chat via `opensre gateway start` | `opensre integrations setup discord` | ~10 min |
-| [**Telegram**](/messaging/telegram) | Mobile-first and on-call rotations | ✅ DM text chat via `opensre gateway start` | `opensre integrations setup telegram` | ~5 min |
+| [**Slack**](/messaging/slack) | Teams already paged in Slack channels | Outbound delivery | `opensre integrations setup slack` | ~10 min |
+| [**Discord**](/messaging/discord) | Communities and teams using Discord servers | Outbound delivery | `opensre integrations setup discord` | ~10 min |
+| [**Telegram**](/messaging/telegram) | Mobile-first and on-call rotations | Outbound delivery | `opensre integrations setup telegram` | ~5 min |
 | [**Rocket.Chat**](/messaging/rocketchat) | Self-hosted and open-source workspaces | ❌ delivery only | `opensre integrations setup rocketchat` | ~5 min |
 | [**WhatsApp**](/messaging/whatsapp) | Mobile alerting via Twilio WhatsApp | ❌ delivery only | `opensre integrations setup whatsapp` | ~5 min |
 | [**Twilio SMS**](/messaging/twilio-sms) | SMS paging via Twilio (separate from WhatsApp) | ❌ delivery only | `opensre integrations setup twilio` | ~5 min |
-| [**Buzz**](/messaging/buzz) | Block Buzz / Nostr workspaces | ✅ channel mentions via `opensre gateway start` | `opensre integrations setup buzz` | ~5 min |
+| [**Buzz**](/messaging/buzz) | Block Buzz / Nostr workspaces | Outbound delivery | `opensre integrations setup buzz` | ~5 min |
 | [**SMTP**](/smtp) | Outbound email | ❌ email only | `opensre integrations setup smtp` | ~5 min |
 
 If you're not sure, start with Slack. Pick Discord if you want chat with threaded follow-ups. Pick WhatsApp or Twilio SMS when your team already pages via Twilio.
 
 You can configure more than one. Each is independent and uses its own credentials.
 
-Two-way pairing (`opensre messaging pair|allow|revoke`) applies to **Telegram, Slack, and Discord** only.
 
 ## Credentials
 
@@ -45,7 +44,7 @@ Each platform guide covers:
 ### Common environment variables
 
 ```bash
-# Slack — webhook delivery and/or Socket Mode gateway
+# Slack — webhook delivery and bot credentials
 SLACK_WEBHOOK_URL=
 SLACK_BOT_TOKEN=
 SLACK_APP_TOKEN=
@@ -94,7 +93,7 @@ SMTP_DEFAULT_TO=
 
 ## Agent tools
 
-Platform-specific send/read tools and gateway behavior are documented on each page (for example `slack_send_message`, `telegram_send_message`, `buzz_send_message`, `twilio_notify`).
+Platform-specific send/read tools are documented on each page (for example `slack_send_message`, `telegram_send_message`, `buzz_send_message`, `twilio_notify`).
 
 ## Verify
 
@@ -121,8 +120,6 @@ Existing values are often pre-populated so you can press Enter to keep what you 
 | Symptom | Fix |
 | --- | --- |
 | **Doctor misses env-only config** | Expected — use `opensre integrations verify <service>` |
-| **Gateway ignores chat** | Pairing/allow-list applies to Telegram, Slack, Discord only — see that platform's page |
-| **Not sure which platform** | Start with Slack webhook for delivery; add Socket Mode / Telegram later for two-way chat |
 
 ## Security
 

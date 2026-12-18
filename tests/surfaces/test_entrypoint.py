@@ -23,7 +23,7 @@ def test_entrypoint_hands_the_cli_a_host_that_opens_the_shell_with_the_click_gro
         # Act
         exit_code = main(["--no-interactive"])
         host = captured[0]
-        assert host.start_gateway_foreground is None
+        assert not hasattr(host, "start_gateway_foreground")
         assert host.launch_shell is not None
         shell_exit = host.launch_shell(_config(), "abc123", _after_banner)
 

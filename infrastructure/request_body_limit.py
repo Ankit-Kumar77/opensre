@@ -6,9 +6,7 @@ payload is already fully in memory. This sits above routing, rejects an
 oversized ``Content-Length`` outright, and counts bytes as the body streams in
 so a request that understates or omits its length is bounded too.
 
-Every host that serves a mutating route must install it. All three do:
-``build_alert_intake_app``, ``gateway.web.webapp``, and the Slack events
-listener in ``build_slack_http_app``.
+The optional alert listener installs this middleware before routing requests.
 """
 
 from __future__ import annotations

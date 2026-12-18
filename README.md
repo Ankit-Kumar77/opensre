@@ -117,7 +117,7 @@ Manage updates explicitly through Git. `opensre update --check` compares upstrea
 
 ## Deployment
 
-This branch runs from a terminal. The upstream gateway and deployment sources remain for reference. The custom CLI does not expose a gateway command.
+This branch runs from a terminal. The upstream account service, web app and inbound chat daemon have been removed. See [standalone deployment](DEPLOYMENT.md) for the CLI container.
 
 ## How OpenSRE Works
 

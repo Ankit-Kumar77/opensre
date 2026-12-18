@@ -2,9 +2,6 @@
 
 ``surfaces/cli`` and ``surfaces/interactive_shell`` are peers: what both need
 lives below them (``surfaces/shared``, ``config``, ``core``, ``infrastructure``).
-Surfaces may also drive the gateway *process* — start it, stop it, read its
-status — but not reach into its transports, storage or middleware.
-
 Every edge is pinned as an exact allowlist so it can only shrink: a new import
 fails immediately, and an entry no longer imported must be removed.
 Underscore-prefixed names never cross.
@@ -26,24 +23,10 @@ GATEWAY = "gateway"
 #: CLI modules the shell imports. Empty: the two surfaces are peers.
 _SHELL_IMPORTS_FROM_CLI: frozenset[str] = frozenset()
 
-#: Shell modules the CLI imports. Empty: launching the REPL and running the
-#: gateway attached come in through ``surfaces.cli.host.CliHost`` from
-#: ``surfaces.entrypoint``.
+#: The entrypoint injects the shell launcher into the CLI.
 _CLI_IMPORTS_FROM_SHELL: frozenset[str] = frozenset()
 
-#: Gateway modules a surface may import. All three drive the gateway *process*;
-#: none of them is the gateway's turn service, and none reaches a transport,
-#: a repository or a middleware step. A surface that runs turns is a channel:
-#: it implements the host turn contract and is handed to the turn
-#: service — it does not import one.
-_SURFACES_IMPORT_FROM_GATEWAY: frozenset[str] = frozenset(
-    {
-        # `opensre gateway start|stop|status` and the REPL's /gateway commands.
-        "gateway.core.process",
-        # The console entry that constructs the process and starts it.
-        "gateway.core.lifecycle.controller",
-    }
-)
+_SURFACES_IMPORT_FROM_GATEWAY: frozenset[str] = frozenset()
 
 
 def _imports_of(tree: ast.AST, package: str) -> tuple[set[str], set[str]]:

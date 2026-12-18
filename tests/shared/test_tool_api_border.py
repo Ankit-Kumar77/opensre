@@ -31,7 +31,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 _ALLOWED: dict[str, frozenset[str]] = {
     "tools": frozenset(),
     "integrations": frozenset(),
-    "gateway": frozenset(),
     "surfaces": frozenset(),
     "infrastructure": frozenset(),
 }
@@ -81,4 +80,4 @@ def test_the_contract_api_survives_being_imported_second() -> None:
 
     # Assert
     assert proc.returncode == 0, proc.stderr.strip()[-400:]
-    assert proc.stdout.strip() == "16"
+    assert proc.stdout.strip() == "17"

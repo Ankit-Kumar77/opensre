@@ -64,9 +64,6 @@ def test_role_pick_without_credentials_asks_the_gate_and_can_switch_to_keys(
     monkeypatch.setattr("integrations.setup_flow.upsert_integration", lambda *_a: None)
     monkeypatch.setattr("integrations.setup_flow.sync_env_secret", lambda *_a: None)
     monkeypatch.setattr("integrations.setup_flow.sync_env_values", lambda *_a, **_k: "/tmp/.env")
-    monkeypatch.setattr(
-        "integrations.setup_flow.push_webapp_org_integration", lambda *_a, **_k: None
-    )
     seen = _script_cli(
         monkeypatch,
         mode_pick=gate.ROLE_MODE,
@@ -129,9 +126,6 @@ def test_an_invalid_role_arn_is_asked_again_with_the_reason(
     monkeypatch.setattr("integrations.setup_flow.upsert_integration", lambda *_a: None)
     monkeypatch.setattr("integrations.setup_flow.sync_env_secret", lambda *_a: None)
     monkeypatch.setattr("integrations.setup_flow.sync_env_values", lambda *_a, **_k: "/tmp/.env")
-    monkeypatch.setattr(
-        "integrations.setup_flow.push_webapp_org_integration", lambda *_a, **_k: None
-    )
     seen = _script_cli(
         monkeypatch,
         mode_pick=gate.ROLE_MODE,

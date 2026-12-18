@@ -24,7 +24,6 @@ _PRODUCT_PACKAGES = (
     "bootstrap",
     "config",
     "core",
-    "gateway",
     "integrations",
     "infrastructure",
     "surfaces",

@@ -1,10 +1,4 @@
-"""What the process entrypoint hands the CLI: how to open the shell and how to run the gateway attached.
-
-The CLI never imports the interactive shell or the gateway composition; the
-entrypoint that composes the surfaces passes these callables in through the
-click context, and the CLI prints the landing page or an error when a host did
-not provide them.
-"""
+"""Shell launch capability supplied by the CLI entrypoint."""
 
 from __future__ import annotations
 
@@ -23,8 +17,6 @@ else:
 AfterBanner = Callable[[], None] | None
 #: ``(config, resume_session_id, after_banner) -> exit code``.
 ShellLauncher = Callable[[ReplConfig, str | None, AfterBanner], int]
-#: Runs the gateway attached to this terminal until it stops.
-GatewayForegroundRunner = Callable[[], None]
 
 CLI_HOST_CONTEXT_KEY: Final[str] = "cli_host"
 
@@ -34,7 +26,6 @@ class CliHost:
     """Capabilities the surrounding process gives the CLI; ``None`` means unavailable."""
 
     launch_shell: ShellLauncher | None = None
-    start_gateway_foreground: GatewayForegroundRunner | None = None
 
 
 def cli_host(ctx: click.Context) -> CliHost:
@@ -48,7 +39,6 @@ __all__ = [
     "CLI_HOST_CONTEXT_KEY",
     "AfterBanner",
     "CliHost",
-    "GatewayForegroundRunner",
     "ShellLauncher",
     "cli_host",
 ]

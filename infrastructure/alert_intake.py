@@ -1,10 +1,4 @@
-"""HTTP intake for external alerts: ``POST /alerts`` into the process-wide inbox.
-
-A minimal HTTP surface that depends only on the alert domain model, so both the
-gateway web app (which mounts this router alongside its own routes) and the
-interactive shell (which serves it standalone as its alert listener) host it
-without importing each other.
-"""
+"""Optional terminal alert intake into the session inbox."""
 
 from __future__ import annotations
 
@@ -116,12 +110,8 @@ async def receive_alert(request: Request) -> JSONResponse:
 
 
 def build_alert_intake_app() -> FastAPI:
-    """A standalone app serving only alert intake — the interactive shell's listener.
-
-    Unlike the gateway web app it pulls in no storage or process
-    profile — it needs only the shared inbox the host installs.
-    """
-    app = FastAPI()
+    """Expose only the optional shell webhook and its health probe."""
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
     app.add_middleware(RequestBodyLimitMiddleware)
     app.include_router(router)
     return app

@@ -80,7 +80,7 @@ Setup is interactive and needs a TTY. Do not try to fake the wizard. Run it and 
 opensre setup
 ```
 
-The browser opens the OpenSRE sign-up page. The user can create an account or sign in using email or another enabled provider. This activates the hosted model; do not ask the user for a separate LLM key during first-run setup.
+Select a model provider and complete its authentication flow if required. No product sign-in is needed.
 
 When setup finishes, it opens the interactive shell. Add tools later with `opensre integrations setup <service>` when the agent should query them.
 
@@ -92,7 +92,7 @@ opensre integrations setup <service>
 
 Replace `<service>` with a slug such as `datadog`, `grafana`, or `slack`.
 
-If setup cannot validate the webapp account, run `opensre account status`. The interactive shell intentionally stays closed while the session is expired, revoked, incomplete, or unreachable.
+Run the CLI directly. Use the setup wizard to select an LLM provider if needed.
 
 ## Step 3: Verify
 
@@ -121,9 +121,7 @@ That starts a TTY REPL. Ask the user to describe an incident or ask a question i
 ## Gotchas
 
 - **`opensre: command not found`** — new terminal, or add the bin directory the installer printed (often `~/.local/bin` on macOS/Linux).
-- **Setup blocks or looks hung** — it is waiting for webapp browser authentication. Show the user the URL and prompt; do not kill it.
 - **Installer started setup on its own** — that is expected without `OPENSRE_AUTO_LAUNCH=0`. Let the user finish it, then continue from Step 3.
-- **The shell keeps returning to sign-in** — run `opensre account status`; the account must be active before the shell or hosted model starts.
 - **Only connected tools are queried** — the agent cannot pull Datadog data if Datadog was never set up. Run `opensre integrations verify` before a production run.
 
 Human docs: https://opensre.com/docs/install and https://opensre.com/docs/quickstart

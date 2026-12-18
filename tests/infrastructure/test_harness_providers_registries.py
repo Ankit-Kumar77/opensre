@@ -37,7 +37,6 @@ def test_empty_fragment_registries_render_empty_string() -> None:
     # Assert: a surface with no integrations wired must not raise.
     assert harness_providers.action_prompt_vendor_fragments() == ""
     assert harness_providers.assistant_prompt_vendor_fragments() == ""
-    assert harness_providers.gateway_persona_fragments() == ""
 
 
 def test_first_matching_context_stripper_wins() -> None:

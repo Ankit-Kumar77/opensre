@@ -13,6 +13,7 @@ from core.tool.contracts import (
 from core.tool.execution import (
     BeforeToolCallResult,
     ToolExecutionHooks,
+    ToolExecutionPatch,
     ToolExecutionRequest,
     ToolExecutionResult,
     availability_view,
@@ -30,6 +31,7 @@ __all__ = [
     "RuntimeTool",
     "SideEffectLevel",
     "ToolExecutionHooks",
+    "ToolExecutionPatch",
     "ToolExecutionRequest",
     "ToolExecutionResult",
     "ToolRegistry",

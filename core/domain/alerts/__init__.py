@@ -6,6 +6,5 @@
 - ``normalization.py`` — canonical OpenSRE alert payload shape
 - ``inbox.py``         — in-process alert queue
 
-Alert intake HTTP is served by :mod:`gateway.web.webapp` ``POST /alerts`` (started from
-the interactive shell when ``alert_listener_enabled`` is set in REPL config).
+The optional shell listener accepts alerts through infrastructure.alert_intake.
 """

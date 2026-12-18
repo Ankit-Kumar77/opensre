@@ -47,47 +47,6 @@ def test_package_root_still_re_exports_and_submodules() -> None:
         _ = constants.not_a_real_constant
 
 
-def test_billing_env_var_names_are_the_infra_contract() -> None:
-    """Pin the credit-metering env-var names to the exact strings the org-silo
-    infra injects — a rename here silently disables metering in production."""
-    # Arrange / Act
-    from config.constants import billing
-
-    # Assert
-    assert billing.WEBAPP_URL_ENV == "OPENSRE_WEBAPP_URL"
-    assert billing.MACHINE_SECRET_ENV == "CLERK_MACHINE_SECRET_KEY"
-    assert billing.USAGE_SECRET_ENV == "AGENT_USAGE_SECRET"
-    assert billing.ORGANIZATION_ID_ENV == "ORGANIZATION_ID"
-    assert billing.CREDITS_HTTP_TIMEOUT_SECONDS == 5.0
-
-
-def test_gateway_stop_slices_fit_inside_the_process_budget() -> None:
-    """Web, reload-watcher, and Slack heartbeat joins must stay smaller than
-    DEFAULT_STOP_TIMEOUT_SECONDS or SIGTERM overruns the chat drain."""
-    from config.constants import gateway, slack
-
-    assert gateway.DEFAULT_STOP_TIMEOUT_SECONDS == 8.0
-    assert gateway.WEB_STOP_TIMEOUT_SECONDS == 5.0
-    assert gateway.SCHEDULER_RELOAD_JOIN_TIMEOUT_SECONDS == 2.0
-    assert slack.SLACK_HEARTBEAT_STOP_TIMEOUT_SECONDS == 2.0
-    assert gateway.WEB_STOP_TIMEOUT_SECONDS < gateway.DEFAULT_STOP_TIMEOUT_SECONDS
-    assert gateway.SCHEDULER_RELOAD_JOIN_TIMEOUT_SECONDS < gateway.DEFAULT_STOP_TIMEOUT_SECONDS
-    assert slack.SLACK_HEARTBEAT_STOP_TIMEOUT_SECONDS < gateway.DEFAULT_STOP_TIMEOUT_SECONDS
-
-
-def test_tenancy_env_var_names_are_the_infra_contract() -> None:
-    """Pin the control plane's env-var names to the strings its ECS task
-    definition injects — a rename here fails gateway startup in a silo."""
-    # Arrange / Act
-    from config.constants import tenancy
-
-    # Assert
-    assert tenancy.CREDENTIALS_API_URL_ENV == "OPENSRE_CREDENTIALS_API_URL"
-    assert (
-        tenancy.CREDENTIALS_BOOTSTRAP_SECRET_ARN_ENV == "OPENSRE_CREDENTIALS_BOOTSTRAP_SECRET_ARN"
-    )
-
-
 def test_the_organization_id_is_re_exported() -> None:
     """Callers may import it from the package root."""
     # Arrange
@@ -95,12 +54,7 @@ def test_the_organization_id_is_re_exported() -> None:
 
     # Act / Assert
     assert constants.ORGANIZATION_ID_ENV == "ORGANIZATION_ID"
-    for name in (
-        "ORGANIZATION_ID_ENV",
-        "CREDENTIALS_API_URL_ENV",
-        "CREDENTIALS_BOOTSTRAP_SECRET_ARN_ENV",
-    ):
-        assert name in constants.__all__
+    assert "ORGANIZATION_ID_ENV" in constants.__all__
 
 
 def test_repl_sound_constants_are_re_exported() -> None:
@@ -150,7 +104,7 @@ def test_constants_module_stays_a_leaf(module: str) -> None:
     source = _Path(f"config/constants/{module}.py").read_text(encoding="utf-8")
 
     # Assert: no upward import of a sibling top-level package.
-    for package in ("integrations", "gateway", "core", "infrastructure", "tools", "surfaces"):
+    for package in ("integrations", "core", "infrastructure", "tools", "surfaces"):
         assert f"import {package}" not in source
         assert f"from {package}" not in source
 

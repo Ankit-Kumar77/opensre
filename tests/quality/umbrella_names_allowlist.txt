@@ -15,11 +15,8 @@ infrastructure/filestorage/engine.py|module|engine
 
 # manager
 core/agent_harness/session/lifecycle.py|class|SessionManager
-gateway/core/lifecycle/credential_hydration.py|class|SecretsManagerClient
 
 # handler
-gateway/transports/buzz/inbound_handler.py|module|inbound_handler
-gateway/transports/telegram/inbound_handler.py|module|inbound_handler
 infrastructure/logging/shell_handler.py|class|ShellLogHandler
 infrastructure/logging/shell_handler.py|module|shell_handler
 
@@ -50,7 +47,6 @@ core/context_budget.py|module|context_budget
 core/tool/contracts.py|class|AgentToolContext
 core/tool_framework/utils/__init__.py|module|utils
 core/agent_harness/session/persistence/contracts.py|class|RestoreContextKey
-gateway/core/session/gateway_chat_context.py|module|gateway_chat_context
 infrastructure/analytics/repl_context.py|module|repl_context
 infrastructure/analytics/usage_context.py|module|usage_context
 infrastructure/harness_providers/message_context.py|module|message_context

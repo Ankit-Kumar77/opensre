@@ -48,17 +48,12 @@ ALLOWED_FLAT_MODULES = frozenset(
         # Cross-cutting scheduled-agent runner for pinned recurring skills
         # (not a SaaS vendor). Routed by scheduled_agent_bootstrap.
         "scheduled_skill_runner.py",
-        # Cross-cutting credential-resolution infra (hydrates every vendor's org
-        # creds from the tenant's Secrets Manager blob), not a vendor — the
-        # Secrets Manager peer of webapp_vault.py.
+        "metrics_endpoint.py",
         "secrets_vault.py",
         "selectors.py",
         "setup_flow.py",
         "store.py",
         "verify.py",
-        # Cross-cutting credential-resolution infra (fetches every vendor's org
-        # creds from the webapp vault), not a vendor — like store.py / registry.py.
-        "webapp_vault.py",
     }
 )
 

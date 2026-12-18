@@ -511,7 +511,7 @@ def test_health_smoke_uses_real_datadog_store_config(cli_sandbox: CliSandbox) ->
     assert result.exit_code == 0
     assert "OpenSRE Health" in result.stdout
     assert "datadog" in result.stdout
-    assert "Missing API key or application key." in result.stdout
+    assert "Missing API key or application key." in " ".join(result.stdout.split())
 
 
 def test_update_check_smoke_uses_local_stub(cli_sandbox: CliSandbox, release_api_url: str) -> None:
@@ -611,7 +611,7 @@ def test_integrations_verify_datadog_smoke(cli_sandbox: CliSandbox) -> None:
 
     assert result.exit_code == 1
     assert "datadog" in result.stdout
-    assert "Missing API key or application key." in result.stdout
+    assert "Missing API key or application key." in " ".join(result.stdout.split())
 
 
 @pytest.mark.skipif(os.name == "nt", reason="interactive smoke uses POSIX PTYs")

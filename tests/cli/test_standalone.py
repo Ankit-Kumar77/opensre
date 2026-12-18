@@ -34,11 +34,6 @@ def test_cli_ignores_product_login_and_org_vault_even_with_inherited_credentials
     from core.llm.factory import resolve_llm_route
     from core.llm.internal.client_cache_key import current_llm_client_cache_key
     from infrastructure.harness_providers.integration_resolution import resolve_integrations
-    from integrations.webapp_vault import (
-        delete_webapp_org_integration,
-        fetch_webapp_org_integrations,
-        push_webapp_org_integration,
-    )
     from surfaces.interactive_shell.session.terminal_session import TerminalSession
 
     def unexpected(*_args: object, **_kwargs: object) -> None:
@@ -53,7 +48,6 @@ def test_cli_ignores_product_login_and_org_vault_even_with_inherited_credentials
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
     monkeypatch.setattr("config.local_env.INSTALLED_ENV_PATH", tmp_path / "local.env")
-    monkeypatch.setattr("config.account.load_account_record", unexpected)
     monkeypatch.setattr(
         "infrastructure.harness_providers.integration_resolution.fetch_remote_integrations",
         unexpected,
@@ -78,8 +72,35 @@ def test_cli_ignores_product_login_and_org_vault_even_with_inherited_credentials
         assert account_llm_route() is None
         assert resolve_llm_route().provider == "ollama"
         assert current_llm_client_cache_key()[1] == "ollama"
-        assert fetch_webapp_org_integrations() is None
-        assert not push_webapp_org_integration("github", {"token": "unused"})
-        assert not delete_webapp_org_integration("github")
         resolve_integrations({"org_id": "fixture"})
     assert "OPENSRE_NO_TELEMETRY" not in os.environ
+
+
+def test_product_surfaces_are_absent_and_provider_compatibility_is_local() -> None:
+    from importlib.util import find_spec
+
+    from config.account import account_llm_route, resolve_account_token
+
+    for module in (
+        "surfaces.cli.account_auth",
+        "surfaces.cli.wizard.factory_setup",
+        "surfaces.interactive_shell.runtime.startup.account_gate",
+        "surfaces.cli.commands.account",
+        "surfaces.cli.commands.gateway",
+        "surfaces.gateway_entry",
+        "surfaces.shared.account_session",
+        "surfaces.interactive_shell.ui.sign_in",
+        "integrations.webapp_vault",
+    ):
+        assert find_spec(module) is None
+    assert account_llm_route() is None
+    with pytest.raises(RuntimeError, match="unavailable"):
+        resolve_account_token()
+
+
+def test_standalone_setup_rejects_the_webapp_flag() -> None:
+    from surfaces.cli.commands.setup import setup_command
+
+    result = CliRunner().invoke(setup_command, ["--dev"])
+    assert result.exit_code == 2
+    assert "No such option" in result.output

@@ -163,8 +163,7 @@ def pair_command(platform: str) -> None:
         f"[dim]/pair {code}[/dim]"
     )
     _console.print(
-        f"[dim]The {platform} gateway must be running to receive it "
-        f"(e.g. `opensre gateway start`).[/dim]"
+        "[dim]Pairing requires a separate receiver. This CLI has no inbound chat gateway.[/dim]"
     )
     _console.print("[dim]The code is single-use and will expire in 15 minutes.[/dim]\n")
 

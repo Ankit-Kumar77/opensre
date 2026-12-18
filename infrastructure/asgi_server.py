@@ -1,10 +1,4 @@
-"""Run an ASGI app in a background thread.
-
-Generic transport infrastructure: the caller supplies the app, so this module
-never depends on any particular web surface. Both the gateway daemon and the
-interactive shell serve their app through this one mechanism — one app, one port
-per host process; ``port=0`` binds an ephemeral free port.
-"""
+"""Run the optional CLI alert listener in a background thread."""
 
 from __future__ import annotations
 
@@ -15,7 +9,7 @@ from typing import Any
 
 import uvicorn
 
-from config.constants.gateway import WEB_STOP_TIMEOUT_SECONDS
+from config.constants.alert_listener import ALERT_STOP_TIMEOUT_SECONDS
 
 
 @dataclass
@@ -31,7 +25,7 @@ class AsgiServerHandle:
     def bound_address(self) -> str:
         return f"{self.bound_host}:{self.bound_port}"
 
-    def stop(self, *, timeout: float = WEB_STOP_TIMEOUT_SECONDS) -> None:
+    def stop(self, *, timeout: float = ALERT_STOP_TIMEOUT_SECONDS) -> None:
         self.server.should_exit = True
         self.thread.join(timeout=timeout)
 

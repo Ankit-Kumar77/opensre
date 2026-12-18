@@ -1,14 +1,11 @@
 ---
 title: "Slack"
-description: "Post messages via webhook, and chat with the agent via Socket Mode."
+description: "Use Slack tools and deliver messages to a channel."
 ---
 
 ## Overview
 
-The Slack integration covers two surfaces:
-
-1. **Incoming webhook** — outbound delivery of agent messages and scheduled reports to a channel.
-2. **Socket Mode bot** — two-way chat with the OpenSRE agent (mentions and DMs), managed the same way as the [Telegram gateway](/messaging/telegram#two-way-chat-gateway-dm-text).
+Configure a webhook for outbound delivery or bot credentials for Slack tools.
 
 ## Prerequisites
 
@@ -29,7 +26,7 @@ Choose **webhook**, **Socket Mode**, or **both**. Credentials are persisted to `
 
 ```bash
 SLACK_WEBHOOK_URL=https://hooks.slack.com/services/<workspace-id>/<binding-id>/<secret>
-# Optional Socket Mode gateway:
+# Optional app credentials
 SLACK_BOT_TOKEN=xoxb-…
 SLACK_APP_TOKEN=xapp-…
 SLACK_ALLOWED_USERS=U0123ABCD
@@ -40,7 +37,7 @@ SLACK_ALLOWED_USERS=U0123ABCD
 | Variable | Description |
 | --- | --- |
 | `SLACK_WEBHOOK_URL` | Incoming webhook URL. Required for outbound delivery. |
-| `SLACK_BOT_TOKEN` | Bot token (`xoxb-…`) for the two-way Slack bot. Env or integration store. |
+| `SLACK_BOT_TOKEN` | Bot token (`xoxb-…`) for the Slack tools. Env or integration store. |
 | `SLACK_DEFAULT_CHAT_ID` | Default channel (`C…`) for scheduled delivery when using a bot token. Env or integration store; pair it with the same source as the bot token. |
 | `SLACK_APP_TOKEN` | App-level token (`xapp-…`) for Socket Mode. Env or integration store. |
 | `SLACK_ACCESS_TOKEN` | User token (`xoxp-…`) with `search:read`. Required only for `slack_search_messages` — Slack rejects bot tokens there. |
@@ -85,9 +82,8 @@ Treat this URL like a password — anyone holding it can post to your channel. I
 
 | Scope | Needed for |
 | --- | --- |
-| `app_mentions:read` | Gateway `@mention` inbound |
-| `chat:write` | Gateway replies + `slack_reply_message` |
-| `im:history` | Gateway DMs + reading DM history |
+| `chat:write` | `slack_reply_message` |
+| `im:history` | reading DM history |
 | `channels:history` | `slack_read_messages` + thread seeding in public channels |
 | `groups:history` | `slack_read_messages` in private channels |
 | `mpim:history` | `slack_read_messages` in multi-party DMs |
@@ -101,7 +97,7 @@ Treat this URL like a password — anyone holding it can post to your channel. I
 | `users:read` | `slack_list_team_members` + user lookup |
 
 <Note>
-Add these only if you use the feature — they are not in the current app config: `reactions:write` (gateway ack 👀 / ✓ reactions + `slack_add_reaction`), `channels:read` / `im:read` / `mpim:read` (resolve `#channel-name` and DM names → ID), and `channels:join` (`slack_join_channel`).
+Add these only if you use the feature — they are not in the current app config: `reactions:write` (`slack_add_reaction`), `channels:read` / `im:read` / `mpim:read` (resolve `#channel-name` and DM names → ID), and `channels:join` (`slack_join_channel`).
 </Note>
 
 Reinstall the app after adding scopes so the bot token picks them up. Invite the bot (`/invite @OpenSRE`) to private channels it should read or post in.
@@ -158,7 +154,6 @@ Teammate tools (bot token) plus webhook blast. Credentials resolve inside the to
 
 Prefer `slack_reply_message` / `slack_read_messages` when the bot token is configured and the user names a channel or thread. Use `slack_send_message` only for the fixed webhook channel.
 
-For "add task", "remind me", and "what should we focus on next" requests, use OpenSRE work management. Gateway turns can default reminders and recurring check-ins to the current Slack channel.
 
 Example prompts:
 
@@ -206,35 +201,6 @@ opensre cron add --kind github_pr_sweep --cron "0 9 * * 1-5" \
 
 See [Scheduled deliveries](/cron) and [Sentry morning digest](/sentry#morning-digest-scheduled).
 
-### Two-way chat gateway (Socket Mode)
-
-No public inbound HTTPS URL is required — the gateway holds an outbound websocket. Each thread is its own conversation.
-
-```bash
-opensre gateway start
-opensre gateway status
-# want: slack: connected via socket mode
-```
-
-| Command | What it does |
-| --- | --- |
-| `opensre gateway start` | Start the daemon (web, Telegram, Slack, scheduler) |
-| `opensre gateway status` | Show daemon and component state |
-| `opensre gateway logs -f` | Follow live gateway logs |
-| `opensre gateway stop` | Stop the daemon |
-
-Built-in chat commands: `/new` (fresh session), `/help`, `/pair <code>`.
-
-While a turn runs, the gateway adds an 👀 (`eyes`) reaction on the inbound message, then swaps to ✅ (`white_check_mark`) when the reply is finalized.
-
-If Slack is not configured the daemon still runs the other components and `opensre gateway status` shows `slack: not configured`.
-
-### Deploying the Slack gateway
-
-The Slack gateway backend is deployed and operated separately — not from this repo. Configure the integration here (tokens and scopes above); provisioning the hosted backend is out of scope for this repo.
-
-The EC2 gateway path (`make deploy-gateway`) is **Telegram-only** and ignores `SLACK_*` variables with a validation warning: Slack Socket Mode is single-consumer, so a second gateway holding the same tokens would split events.
-
 ## Verify
 
 ```bash
@@ -254,7 +220,6 @@ This posts a small test message to the configured channel.
 | Symptom | Fix |
 | --- | --- |
 | **`error: webhook_url is required.` from setup** | You chose webhook (or both) and left the URL empty. Re-run and paste the full URL including `https://`, or choose Socket Mode only. |
-| **`slack: not configured` from gateway status** | Missing `SLACK_BOT_TOKEN` / `SLACK_APP_TOKEN` or empty allowlist without `SLACK_ALLOW_OPEN_WORKSPACE=1`. Allow yourself, then `gateway stop` / `start`. |
 | **Connected, but deny reply** | Your `U…` is not in the allowlist. Pair with `/pair <code>` or `messaging allow`. |
 | **`invalid_payload` or `channel_not_found`** | Recreate the webhook for the current channel and update `SLACK_WEBHOOK_URL`. |
 | **Messages posted to the wrong channel** | A webhook is bound to the channel it was created against — create a new webhook for the new channel. |

@@ -1,10 +1,4 @@
-"""Registration steps — one implementation each, fixed order within a step.
-
-``surfaces`` and ``gateway`` may not import each other, so each used to keep a
-byte-identical copy of this registration synchronised by a docstring comment.
-The composition root owns it now; the last test is what keeps a second copy from
-reappearing.
-"""
+"""Registration steps — one implementation each, fixed order within a step."""
 
 from __future__ import annotations
 
@@ -50,14 +44,10 @@ def test_harness_adapters_registers_both_registries(registration_calls: list[str
 
 
 def test_only_the_composition_root_defines_the_steps() -> None:
-    # Arrange: a second copy is what this refactor removed. surfaces and gateway
-    # cannot import each other, so pressure to re-add one is permanent — and a
-    # comment asking people to "keep them in sync" is not enforcement.
     repo = pathlib.Path(__file__).resolve().parents[2]
     packages = (
         "bootstrap",
         "surfaces",
-        "gateway",
         "tools",
         "integrations",
         "infrastructure",
@@ -66,7 +56,7 @@ def test_only_the_composition_root_defines_the_steps() -> None:
 
     # Act
     definers = sorted(
-        f"{path.relative_to(repo)}::{node.name}"
+        f"{path.relative_to(repo).as_posix()}::{node.name}"
         for package in packages
         for path in (repo / package).rglob("*.py")
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))

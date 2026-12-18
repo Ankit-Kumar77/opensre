@@ -63,7 +63,6 @@ def test_apply_setup_round_trips_submitted_credentials_to_the_right_tier(
     monkeypatch.setattr(setup_flow, "sync_env_secret", secrets.__setitem__)
     monkeypatch.setattr(setup_flow, "sync_env_values", _fake_sync_env_values)
     monkeypatch.setattr(setup_flow, "upsert_integration", lambda _service, _payload: None)
-    monkeypatch.setattr(setup_flow, "push_webapp_org_integration", lambda _service, _creds: None)
 
     # Verification is New Relic's own concern (pinned in test_client.py); skip
     # it here so this test stays on one question: do the values land where
@@ -84,7 +83,6 @@ def test_apply_setup_requires_both_api_key_and_account_id(
     monkeypatch.setattr(setup_flow, "sync_env_secret", lambda *_args: None)
     monkeypatch.setattr(setup_flow, "sync_env_values", lambda _values: object())
     monkeypatch.setattr(setup_flow, "upsert_integration", lambda _service, _payload: None)
-    monkeypatch.setattr(setup_flow, "push_webapp_org_integration", lambda _service, _creds: None)
 
     missing_account_id = dict(_SUBMITTED)
     missing_account_id[ACCOUNT_ID_FIELD] = ""

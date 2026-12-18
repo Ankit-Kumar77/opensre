@@ -5,12 +5,8 @@ Prefer the ``opensre`` console script in normal use. This module exists so
 ``surfaces.entrypoint:main``.
 
 This covers the interactive shell, the landing page, and every one-shot
-subcommand. This branch keeps the interactive shell independent of the gateway.
-
-Shared process setup — environment, error reporting, adapter registration —
-lives in ``bootstrap.process``. Each host picks a profile rather than repeating
-the order: this CLI uses ``CLI_PROFILE`` (via ``surfaces.cli.startup``), the
-gateway ``GATEWAY_PROFILE``, the web app ``WEB_PROFILE``.
+subcommand. Shared startup lives in ``bootstrap.process``. The CLI uses
+``CLI_PROFILE`` through ``surfaces.cli.startup``.
 
 Driving the agent from Python instead of the CLI::
 
