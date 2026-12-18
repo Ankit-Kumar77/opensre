@@ -842,8 +842,8 @@ def test_integrations_remove_datadog_interactive_smoke(cli_sandbox: CliSandbox) 
     assert cli_sandbox.read_integrations() == []
 
 
-def test_gateway_help_smoke(cli_sandbox: CliSandbox) -> None:
-    result = _run_cli(cli_sandbox, "gateway", "-h")
-
-    assert result.exit_code == 0
-    assert "telegram" in result.stdout
+@pytest.mark.parametrize("command", ["gateway", "account"])
+def test_standalone_cli_excludes_hosted_commands(cli_sandbox: CliSandbox, command: str) -> None:
+    result = _run_cli(cli_sandbox, command, "-h")
+    assert result.exit_code != 0
+    assert "No such command" in result.stderr

@@ -14,7 +14,7 @@ When you type `/` and browse with the arrow keys, the hint line above the prompt
 
 <Info>
   Confirmation prompts come from **`/auto`** (tool-approval autonomy) and from
-  elevated slash commands. Default `/auto` is **high** (alpha: no tool prompts).
+  elevated slash commands. Standalone sessions start with `/auto off`.
   `/trust on` skips approval prompts for the rest of the session. Outside a TTY,
   actions that would ask are blocked.
 </Info>
@@ -62,7 +62,7 @@ When you first launch the shell with no scheduled loops, a picker offers three s
 | `/cost` | Token usage and LLM call count for the current session |
 | `/context` | Infra metadata accumulated during the session |
 | `/effort` | Set or show reasoning effort (`low` … `max`) |
-| `/auto` | Tool-approval autonomy (`off` / `low` / `med` / `high`; default `high`) |
+| `/auto` | Tool-approval autonomy (`off` / `low` / `med` / `high`; default `off`) |
 | `/trust` | Enable or disable trust mode (skip confirmation prompts) |
 | `/verbose` | Toggle verbose logging |
 | `/clear` | Clear the screen and re-render the banner |
@@ -81,7 +81,7 @@ When you first launch the shell with no scheduled loops, a picker offers three s
 | `/verify` | Verify integration connectivity (all or one service) |
 | `/integrations` | List, verify, show, setup, or remove integrations |
 | `/mcp` | List, connect, or disconnect MCP servers |
-| `/model` | Show the account-managed hosted model |
+| `/model` | Show the selected provider and models |
 | `/tools` | List registered chat and action tools |
 
 ### Privacy and history
@@ -114,20 +114,20 @@ These commands delegate to the same Click CLI you would run outside the REPL.
 
 | Command | What it does |
 | --- | --- |
-| `/account` | Sign in to OpenSRE, inspect the local account, or sign out |
+| `/setup` | Configure a model provider |
 | `/auth` | Log in to LLM providers, show provider auth status, or clear credentials |
 | `/login` | Shortcut for `/auth login` (`/login openai`, `/login anthropic`, `/login deepseek`) |
 | `/onboard` | Interactive onboarding wizard |
 | `/remote` | Connect to and operate remote deployed agents |
 | `/remote-sync` | Manage remote sync to your object store. Subcommands: `status`, `sync`, `setup`. See [Sync to your own object store](/configuration/remote-sync). |
-| `/config` | Show or edit `~/.opensre/config.yml` |
+| `/config` | Show or edit `~/.opensre-custom/config.yml` |
 | `/cron` | Manage scheduled delivery jobs |
 | `/sentry` | Schedule automated Sentry morning digests or uptime watches (Telegram or Slack required) |
 | `/messaging` | Telegram pairing and allowlist |
 | `/guardrails` | Sensitive-information guardrail rules |
-| `/update` | Check for updates and upgrade OpenSRE |
+| `/update` | Show update guidance |
 | `/debug` | Targeted runtime diagnostics |
-| `/uninstall` | Remove OpenSRE and local data **elevated** |
+| `/uninstall` | Show how the checkout protects your files |
 
 ### System
 
@@ -297,7 +297,7 @@ Set how often the REPL asks before running agent tools. Shown on the status line
 
 | Level | Prompts before |
 | --- | --- |
-| `high` (default) | Nothing — alpha default; every tool runs immediately |
+| `high` | Every tool runs immediately |
 | `med` | Mutating agent tools: shell, code agent, slash/CLI, synthetic tests, LLM provider switch, Sentry issue fix, … |
 | `low` | Everything `med` asks about, plus additional tool starts |
 | `off` | Every tool type |
@@ -562,7 +562,7 @@ MCP-capable integrations only (subset of the full integration catalog).
 
 <Accordion title="/model">
 
-Show the active hosted model. An authenticated interactive shell is account-managed, so local provider/model changes are locked until sign-out; signing out closes the shell.
+Inspect and change the configured provider and model.
 
 ```text
 /model show
@@ -578,12 +578,11 @@ Show the active hosted model. An authenticated interactive shell is account-mana
 | Subcommand | Behavior |
 | --- | --- |
 | `show` (default) | Show provider and reasoning/toolcall model slots |
-| `set &lt;provider&gt; [model] [--toolcall-model &lt;m&gt;]` | Refuse the local change while the account route is active |
-| `set &lt;model&gt;` (no provider) | Refuse the local change while the account route is active |
-| `restore [provider]` | Refuse the local change while the account route is active |
-| `toolcall set &lt;model&gt;` | Refuse the local change while the account route is active |
+| `set &lt;provider&gt; [model] [--toolcall-model &lt;m&gt;]` | Select a provider and model |
+| `set &lt;model&gt;` (no provider) | Change the model for the current provider |
+| `restore [provider]` | Restore the provider defaults |
+| `toolcall set &lt;model&gt;` | Set the tool-selection model |
 
-**Account lock:** `set`, `restore`, and `toolcall set` explain that the model is managed by the OpenSRE account and make no change. The account route overrides local provider variables for every model role while the session is signed in.
 
 **Reasoning vs toolcall model:** Reasoning model drives chat and planning; toolcall model drives tool invocation when the provider exposes a separate slot (common on Anthropic/OpenAI).
 
@@ -625,7 +624,7 @@ Command **history** (up-arrow recall) is separate from **session** history (`/se
 | Subcommand | Behavior |
 | --- | --- |
 | (none) | Numbered list of persisted prompt lines |
-| `clear` | Delete `~/.opensre/interactive_history`; up-arrow recall empty on next launch |
+| `clear` | Delete `~/.opensre-custom/interactive_history`; up-arrow recall empty on next launch |
 | `off` | Pause disk writes for this session (in-memory recall still works) |
 | `on` | Resume persistence |
 | `retention &lt;N&gt;` | Cap file entries; prunes immediately (requires redacting backend) |
@@ -770,7 +769,7 @@ Fleet coordination is documented further on [Agents](/fleet). Register discovere
 | Subcommand | Behavior |
 | --- | --- |
 | (none) | Dashboard: registered + discovered agents (Cursor, Claude Code, Codex, Aider, …) with pid, uptime, CPU, tokens/min, $/hr, status |
-| `budget` | View hourly budgets from `~/.opensre/agents.yaml` |
+| `budget` | View hourly budgets from `~/.opensre-custom/agents.yaml` |
 | `budget &lt;agent&gt; &lt;usd&gt;` | Set `hourly_budget_usd` for one agent |
 | `bus` | Live-tail cross-agent context bus until Ctrl+C |
 | `claim &lt;branch&gt; &lt;agent&gt;` | Exclusive branch claim (agent must be in registry) |
@@ -812,27 +811,9 @@ If the listener is inactive, prints a warning. Incoming alerts also appear in `/
 These spawn `opensre …` subprocesses. Output is captured into the REPL buffer for non-interactive subcommands; wizards attach to the real TTY.
 
 <AccordionGroup>
-<Accordion title="/account">
-
-```text
-/account
-/account login
-/account status
-/account logout
-```
-
-Sign in to a personal OpenSRE account, inspect the local login, or sign out. Same as `opensre account`. The browser opens the OpenSRE sign-up page, where you can use email or any enabled sign-in provider. The shell starts only for an `active` account state. `/account logout` revokes the saved session, invalidates the hosted-model route, and closes the shell before another turn. If `OPENSRE_ACCOUNT_TOKEN` is set in the environment, it overrides the token saved by login until you unset it.
-
-</Accordion>
-
 <Accordion title="/setup">
 
-```text
-/setup
-/setup --dev
-```
-
-Run the first-use webapp account flow. It creates or signs in to an OpenSRE account using email or another enabled provider and activates the account-hosted model. Use `--dev` for a webapp running at `http://localhost:3000`. Setup requires exclusive stdin because browser authorization prompts on the real TTY.
+Run the provider wizard from your terminal. Select a model and supply credentials if required. Use `/model show` to check the active configuration.
 
 </Accordion>
 
@@ -870,7 +851,7 @@ Shortcut for `/auth login`. Same provider flows as `opensre auth login`.
 /onboard local_llm
 ```
 
-Optional local LLM-provider onboarding. The account-hosted route remains authoritative while signed in, so this does not switch the model used by the interactive shell.
+Configure a local or remote model provider. Reopen the shell if it was already running when you changed provider settings.
 
 </Accordion>
 
@@ -908,7 +889,7 @@ Copy sessions and memory to an object store you own (S3, GCS, Azure, Vercel Blob
 /config set interactive.history.max_entries 1000
 ```
 
-Read/write `~/.opensre/config.yml`. Prefer env vars for secrets; use config for structured interactive-shell settings.
+Read/write `~/.opensre-custom/config.yml`. Prefer env vars for secrets; use config for structured interactive-shell settings.
 
 </Accordion>
 
@@ -1008,33 +989,19 @@ Related: [Masking](/masking).
 
 <Accordion title="/update">
 
-```text
-/update
-```
-
-Checks PyPI and upgrades OpenSRE in-place (5-minute network timeout). Non-zero exit prints CLI error code.
+Manage updates explicitly through Git. `opensre update --check` compares upstream releases only. Running `opensre update` or `opensre uninstall` in the custom CLI leaves the checkout and local data intact.
 
 </Accordion>
 
 <Accordion title="/debug">
 
-```text
-/debug sentry
-```
-
-Targeted smoke tests (Sentry, etc.) — subcommands match `opensre debug --help`.
+Run `/debug sentry` for a targeted diagnostic.
 
 </Accordion>
 
 <Accordion title="/uninstall">
 
-```text
-/uninstall
-```
-
-Removes OpenSRE and local data. **Destructive** — confirmation required unless trust mode. Delegates to interactive CLI uninstall flow.
-
----
+The standalone CLI leaves your checkout and data intact.
 
 </Accordion>
 
@@ -1155,13 +1122,13 @@ Compound requests ("health then integrations") execute as an ordered sequence of
 ### First-time setup
 
 ```text
-/account status
+/auth status
 /health
 /verify
 /model show
 ```
 
-`opensre setup` must establish the account before this workflow is reachable. On first launch with no scheduled loops, the shell offers three starter loops — Escape skips. See [Scheduled deliveries](/cron).
+Run /setup to select a provider. Configure scheduled tasks explicitly with /loops.
 
 ### Incident triage (local)
 
@@ -1186,10 +1153,10 @@ Continue chatting, then optionally:
 /new
 ```
 
-### Inspect account and model state
+### Inspect provider and model settings
 
 ```text
-/account status
+/auth status
 /model show
 /cost
 ```
@@ -1213,7 +1180,6 @@ Continue chatting, then optionally:
 | `/cost` shows zero | No LLM turns yet this session; chat once and retry |
 | `/resume` not found | Run `/sessions`; use longer ID prefix |
 | `/resume` ambiguous prefix | Add more characters from Session ID column |
-| `/model set` reports an account lock | The hosted model is working as designed; `/account logout` closes the shell rather than switching it to a local provider |
 | `/integrations show` not found | Run `/integrations list` for exact service slug |
 | History pause not working | Requires redacting backend — see `/privacy` |
 | Garbage in next prompt after table | Known TTY issue — upgrade OpenSRE; report if persistent |

@@ -47,11 +47,6 @@ def _stub_llm_credential_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.fixture(autouse=True)
-def _skip_loop_seeding(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(flow, "_seed_onboarding_loops", lambda: 0)
-
-
 def test_run_wizard_focuses_on_llm_setup_only(monkeypatch, tmp_path, capsys) -> None:
     select_responses = iter(["openai", "gpt-5.4-mini"])
 
@@ -80,7 +75,10 @@ def test_run_wizard_focuses_on_llm_setup_only(monkeypatch, tmp_path, capsys) -> 
 
     monkeypatch.setattr(flow, "save_local_config", _save_local_config)
     monkeypatch.setattr(flow, "sync_provider_env", lambda **_kwargs: tmp_path / ".env")
-    monkeypatch.setattr(flow, "_seed_onboarding_loops", lambda: seeded_loops.append(True) or 3)
+    monkeypatch.setattr(
+        "infrastructure.scheduling.scheduler.loops.seed_starter_loops",
+        lambda: seeded_loops.append(True),
+    )
     monkeypatch.setattr(
         components,
         "save_api_key",
@@ -94,7 +92,7 @@ def test_run_wizard_focuses_on_llm_setup_only(monkeypatch, tmp_path, capsys) -> 
     assert saved["provider"] == "openai"
     assert "api_key" not in saved
     assert saved_llm_keys == [("openai", "secret-key")]
-    assert seeded_loops == [True]
+    assert not seeded_loops
 
     output = capsys.readouterr().out
     assert "Complete your setup to get started" in output

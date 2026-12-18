@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from config.constants.repl_autonomy import DEFAULT_AUTO_LEVEL, AutoLevel
+from config.standalone import is_standalone_cli
 from surfaces.interactive_shell.session.terminal_metrics import TerminalMetrics
 
 if TYPE_CHECKING:
@@ -48,6 +49,11 @@ class ActionLogEntry:
     detail: str = ""
 
 
+def initial_auto_level() -> AutoLevel:
+    """Require approvals for a new standalone investigation."""
+    return AutoLevel.OFF if is_standalone_cli() else DEFAULT_AUTO_LEVEL
+
+
 @dataclass
 class TerminalSession:
     """Shell-surface session state, composed onto ``Session`` for the interactive shell."""
@@ -67,7 +73,7 @@ class TerminalSession:
     trust_mode: bool = False
     """When True, confirmation prompts for elevated REPL actions are skipped."""
 
-    auto_level: AutoLevel = DEFAULT_AUTO_LEVEL
+    auto_level: AutoLevel = field(default_factory=initial_auto_level)
     """Auto (Off|Low|Med|High) shown above the input box."""
 
     prompt_history_backend: History | None = None

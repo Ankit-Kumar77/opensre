@@ -11,7 +11,6 @@ import surfaces.interactive_shell.command_registry.repl_data as repl_data
 from config.constants.llm import LLM_PROVIDER_ENV
 from config.constants.repl_autonomy import (
     AUTO_LEVEL_CAPTIONS,
-    DEFAULT_AUTO_LEVEL,
     AutoLevel,
     format_auto_status_plain,
     parse_auto_level,
@@ -26,6 +25,7 @@ from config.llm_reasoning_effort import (
 )
 from surfaces.interactive_shell.command_registry.types import SlashCommand
 from surfaces.interactive_shell.runtime import Session
+from surfaces.interactive_shell.session.terminal_session import initial_auto_level
 from surfaces.interactive_shell.ui import (
     DIM,
     ERROR,
@@ -56,11 +56,9 @@ _VERBOSE_FIRST_ARGS: tuple[tuple[str, str], ...] = (
 
 def _cmd_auto(session: Session, console: Console, args: list[str]) -> bool:
     if not args:
+        default = initial_auto_level()
         console.print(f"[{HIGHLIGHT}]{format_auto_status_plain(session.terminal.auto_level)}[/]")
-        console.print(
-            f"[{DIM}]default:[/] {DEFAULT_AUTO_LEVEL.value} "
-            f"({AUTO_LEVEL_CAPTIONS[DEFAULT_AUTO_LEVEL]})"
-        )
+        console.print(f"[{DIM}]default:[/] {default.value} ({AUTO_LEVEL_CAPTIONS[default]})")
         for level in AutoLevel:
             console.print(f"[{DIM}]  {level.value}[/] — {AUTO_LEVEL_CAPTIONS[level]}")
         console.print(

@@ -28,6 +28,7 @@ from config.secrets.store import (
     resolve_stored_secret,
     save_secret,
 )
+from config.standalone import is_standalone_cli
 
 _VERSION = 1
 _LOCK_TIMEOUT_SECONDS = 10.0
@@ -196,6 +197,8 @@ def delete_account_token() -> None:
 
 def account_llm_route() -> AccountLLMRoute | None:
     """Return the hosted OpenAI route only when account metadata and token exist."""
+    if is_standalone_cli():
+        return None
     record = load_account_record()
     if record is None or record.llm_provider != "openai" or not resolve_account_token():
         return None

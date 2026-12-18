@@ -20,9 +20,11 @@ from pathlib import Path
 
 from config.constants.memory import OPENSRE_MEMORY_DIR_ENV
 from config.constants.organization import organization_id
+from config.constants.standalone import CUSTOM_HOME_NAME
 from config.constants.tenancy import INTEGRATIONS_STORE_PATH_ENV
 from config.constants.work_items import OPENSRE_WORK_ITEMS_DIR_ENV
 from config.scope_context import current_scope
+from config.standalone import is_standalone_cli
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +40,7 @@ def _resolve_opensre_home() -> Path:
     override = os.getenv(OPENSRE_HOME_ENV, "").strip()
     if override:
         return Path(override).expanduser()
-    return Path.home() / ".opensre"
+    return Path.home() / (CUSTOM_HOME_NAME if is_standalone_cli() else ".opensre")
 
 
 OPENSRE_HOME_DIR = _resolve_opensre_home()

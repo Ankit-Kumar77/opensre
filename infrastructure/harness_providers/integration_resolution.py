@@ -27,6 +27,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from config.standalone import is_standalone_cli
 from config.strict_config import StrictConfigModel
 
 logger = logging.getLogger(__name__)
@@ -215,6 +216,10 @@ def resolve_integrations_with_metadata(
     existing = request.resolved_integrations
     if existing:
         return IntegrationResolutionResult(resolved_integrations=dict(existing))
+
+    # A CLI process cannot acquire organization credentials from inherited JWTs.
+    if is_standalone_cli():
+        return _resolve_from_local_sources()
 
     org_id = request.org_id
     auth_token = _strip_bearer(request.auth_token)

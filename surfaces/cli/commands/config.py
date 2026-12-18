@@ -1,4 +1,4 @@
-"""CLI commands for LLM/env config and local ~/.opensre/config.yml."""
+"""CLI commands for LLM/env config and local ~/.opensre-custom/config.yml."""
 
 from __future__ import annotations
 
@@ -148,14 +148,14 @@ def _coerce_value(key: str, raw_value: str) -> bool | str:
 @click.group(name="config", invoke_without_command=True)
 @click.pass_context
 def config_command(ctx: click.Context) -> None:
-    """LLM/environment config by default; subcommands manage ~/.opensre/config.yml."""
+    """LLM/environment config by default; subcommands manage ~/.opensre-custom/config.yml."""
     if ctx.invoked_subcommand is None:
         _emit_llm_config()
 
 
 @config_command.command(name="show")
 def config_show() -> None:
-    """Show local ~/.opensre/config.yml values."""
+    """Show local ~/.opensre-custom/config.yml values."""
     from infrastructure.process.runtime_flags import is_json_output
 
     payload = _load_config()
@@ -175,7 +175,7 @@ def config_show() -> None:
 @click.argument("key")
 @click.argument("value")
 def config_set(key: str, value: str) -> None:
-    """Set one local config key in ~/.opensre/config.yml."""
+    """Set one local config key in ~/.opensre-custom/config.yml."""
     key = key.strip()
     coerced = _coerce_value(key, value)
     data = _load_config()

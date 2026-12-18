@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Callable
 
-import click
 from click.testing import CliRunner
 from rich.console import Console
 
 from config.account import AccountRecord
 from surfaces.cli.account_auth import AccountAuthError, AccountLoginResult
-from surfaces.cli.commands import onboard as onboard_module
 from surfaces.cli.commands.setup import setup_command
 from surfaces.cli.wizard import factory_setup, summaries
 from surfaces.shared.account_session import AccountSessionState, AccountStatus
@@ -72,32 +69,10 @@ def test_run_factory_setup_requires_account_then_returns_success(monkeypatch) ->
     assert calls == [(1, factory_setup.FACTORY_SETUP_TOTAL_STEPS, "http://localhost:3000")]
 
 
-def test_setup_dev_uses_local_webapp(monkeypatch) -> None:
-    app_urls: list[str | None] = []
-
-    def _factory_setup(
-        _argv: list[str] | None = None,
-        *,
-        app_url: str | None = None,
-    ) -> int:
-        app_urls.append(app_url)
-        return 0
-
-    def _run_onboarding(
-        run_command: Callable[[], int],
-        *,
-        ctx: click.Context | None = None,
-    ) -> None:
-        assert ctx is not None
-        assert run_command() == 0
-
-    monkeypatch.setattr(factory_setup, "run_factory_setup", _factory_setup)
-    monkeypatch.setattr(onboard_module, "_run_onboarding_command", _run_onboarding)
-
+def test_standalone_setup_rejects_the_webapp_flag() -> None:
     result = CliRunner().invoke(setup_command, ["--dev"])
-
-    assert result.exit_code == 0
-    assert app_urls == ["http://localhost:3000"]
+    assert result.exit_code == 2
+    assert "No such option" in result.output
 
 
 def test_run_factory_setup_stops_when_user_stays_signed_out(monkeypatch) -> None:

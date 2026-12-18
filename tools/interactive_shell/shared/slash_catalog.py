@@ -59,17 +59,6 @@ MCP_BY_COMMAND: dict[str, _SlashMcpFields] = {
         "User types ? or asks for command help via the shortcut alias",
         anti_examples=("User asks a docs/how-to question about OpenSRE features",),
     ),
-    "/account": _mcp(
-        "Sign in to a personal OpenSRE account, inspect the local login, "
-        "or sign out. Signing out closes the interactive shell. Subcommands: login, "
-        "status, logout.",
-        "User asks to sign in to OpenSRE or create a personal account",
-        "User asks whether they are logged into OpenSRE",
-        anti_examples=(
-            "User asks to log in to an LLM provider (use /auth)",
-            "User asks to configure the GitHub integration only (use /integrations)",
-        ),
-    ),
     "/alerts": _mcp(
         "Show status of the local alert listener inbox: queue depth, dropped count, "
         "and the most recent ingested alerts.",
@@ -179,12 +168,6 @@ MCP_BY_COMMAND: dict[str, _SlashMcpFields] = {
         "Subcommands include budget, bus, claim, conflicts, kill, release, trace, wait, graph.",
         "User asks to list, scan, or manage local coding agents",
         anti_examples=("User asks about remote/hosted agents only",),
-    ),
-    "/gateway": _mcp(
-        "Control the background OpenSRE gateway daemon (web health app, Telegram chat, "
-        "task scheduler). Subcommands: start, stop, status, logs [lines].",
-        "User asks to start, stop, check, or read logs of the gateway daemon",
-        anti_examples=("User asks to send a single Telegram message (use messaging tools)",),
     ),
     "/goal": _mcp(
         "Show, set, or clear the session goal that keeps a multi-step ask "
@@ -323,11 +306,8 @@ MCP_BY_COMMAND: dict[str, _SlashMcpFields] = {
         anti_examples=("User asks for the current session status (use /status)",),
     ),
     "/setup": _mcp(
-        "First-run setup: OpenSRE account sign-in, hosted model, then the interactive shell. "
-        "Use --dev to authenticate against a local webapp at http://localhost:3000.",
-        "User asks to run first-run setup or factory-style install setup",
-        "User just installed OpenSRE and needs to create or sign in to an account",
-        "User is developing the webapp locally and needs opensre setup --dev",
+        "Configure the local LLM provider, credentials and model in the interactive wizard.",
+        "User wants to set up a model for investigations",
     ),
     "/status": _mcp(
         "Explicit /status command operation: show REPL session status, including "
@@ -378,12 +358,12 @@ MCP_BY_COMMAND: dict[str, _SlashMcpFields] = {
         "User asks to enable or disable trust mode or auto-approve",
     ),
     "/uninstall": _mcp(
-        "Remove OpenSRE and all local data from this machine. Destructive — requires confirmation.",
+        "Explain why the custom checkout keeps local files intact.",
         "User explicitly asks to uninstall OpenSRE locally",
     ),
     "/update": _mcp(
-        "Check for a newer OpenSRE version and update if available.",
-        "User asks to update or upgrade OpenSRE",
+        "Show manual update guidance for this custom Git checkout.",
+        "User asks how to update the custom checkout",
     ),
     "/verbose": _mcp(
         "Toggle verbose logging in the REPL. on | off.",

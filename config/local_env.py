@@ -11,6 +11,7 @@ from typing import Any
 from config.constants.llm import LLM_PROVIDER_ENV
 from config.constants.paths import OPENSRE_HOME_DIR, PROJECT_ROOT
 from config.env_assignment import env_assignment_key
+from config.standalone import is_standalone_cli
 
 OPENSRE_PROJECT_ENV_PATH_ENV = "OPENSRE_PROJECT_ENV_PATH"
 INSTALLED_ENV_PATH = OPENSRE_HOME_DIR / ".env"
@@ -43,7 +44,7 @@ def get_project_env_path() -> Path:
     override = os.getenv(OPENSRE_PROJECT_ENV_PATH_ENV, "").strip()
     if override:
         return Path(override).expanduser()
-    if is_frozen_install():
+    if is_frozen_install() or is_standalone_cli():
         return INSTALLED_ENV_PATH
     return PROJECT_ROOT / ".env"
 

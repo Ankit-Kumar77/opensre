@@ -659,7 +659,7 @@ def _oauth_scope_failure_detail(scopes: Sequence[str]) -> str:
     scope_list = ", ".join(scopes)
     return (
         "GitHub rejected this integration because it is missing required OAuth "
-        f"access: {scope_list}. Run `opensre account login` again and approve "
+        f"access: {scope_list}. Run `opensre integrations setup github` again and approve "
         "the GitHub repository and security permissions, or replace the integration "
         "token with one that has those scopes."
     )

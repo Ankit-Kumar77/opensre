@@ -3,109 +3,29 @@ title: "Install OpenSRE"
 description: "Install the OpenSRE CLI on your machine and start chatting with the agent."
 ---
 
-This page gets the `opensre` command onto your laptop or server, then walks you through the short setup so you can start asking questions.
+## Install from source
 
-## What you get
-
-After install, you have:
-
-- The `opensre` CLI on your PATH
-- An account-gated interactive shell when you run `opensre` with no arguments
-- A short webapp sign-in that also activates the OpenSRE-hosted model
-
-No sudo required on macOS/Linux in the usual case — the installer puts the binary somewhere writable (often `~/.local/bin`) and tells you if you need a PATH tweak.
-
-## Install
-
-Pick one method.
-
-**One-line installer (most people):**
+Use Python 3.12 or newer and `uv`. From a checkout of `opensre-custom`, run
 
 ```bash
-# macOS / Linux
-curl -fsSL https://install.opensre.com | bash
-
-# Windows (PowerShell)
-irm https://install.opensre.com | iex
+uv sync --frozen
+uv run --frozen opensre
 ```
 
-In a normal interactive terminal, the installer often starts `opensre setup` for you when it finishes. In CI or scripts it skips that and prints what to do next.
+Use the source checkout for this branch. The public installers and Homebrew package install upstream OpenSRE. In an existing virtual environment you can also run `.venv\Scripts\opensre.exe` on Windows or `.venv/bin/opensre` on Linux and macOS.
 
-Don't want auto-setup?
+## Configure a model
+
+Open the shell directly without an OpenSRE account. Use `/setup` inside the shell or run the wizard from your terminal to select a provider and model.
 
 ```bash
-curl -fsSL https://install.opensre.com | OPENSRE_AUTO_LAUNCH=0 bash
+uv run --frozen opensre setup
+uv run --frozen opensre integrations setup kubernetes
+uv run --frozen opensre ask "why did checkout latency increase today?"
 ```
 
-**Homebrew:**
+The shell opens before you choose a model. Investigations require a working provider. For a local model, select Ollama and an installed tool-capable model. Cloud providers and integrations may require credentials. Connect only the services you need and use read-only credentials for diagnosis.
 
-```bash
-brew tap tracer-cloud/tap
-brew install tracer-cloud/tap/opensre
-```
+Use `/help` for commands, `/status` for session details, `/model show` for the current provider, `/effort` for reasoning effort and `/exit` to leave. Standalone sessions start with `/auto off` so the agent requests approval for tool actions.
 
-More options (PATH notes, skipping GitHub CLI install, on-prem layout): [Install locally](/install-local).
-
-## Set things up
-
-If setup didn't start automatically, run it yourself:
-
-```bash
-opensre setup
-```
-
-The browser opens the OpenSRE sign-up page. Create an account or sign in using email or another enabled provider; a successful login activates the hosted model, so no separate LLM key is required. Add GitHub later as an optional integration if you want OpenSRE to work with repositories.
-
-When that finishes, OpenSRE opens the interactive shell. Add tools later, when you need them:
-
-```bash
-opensre integrations setup <service>
-```
-
-For the guided integration and optional local-model wizard, run:
-
-```bash
-opensre onboard
-```
-
-To inspect or end the account session later:
-
-```bash
-opensre account status
-opensre account logout
-```
-
-Then check that the tools you connected work:
-
-```bash
-opensre integrations verify
-```
-
-## Ask your first question
-
-Open the shell and describe what's going on:
-
-```bash
-opensre
-```
-
-Ask: *why is checkout latency spiking?*
-
-Full walkthrough with GIFs: [Quickstart](/quickstart).
-
-## Environment-specific guides
-
-| Platform | Guide |
-| --- | --- |
-| macOS | [macOS](/environments/macos) |
-| Linux | [Linux (local)](/environments/linux-local) |
-| Windows | [Windows (local)](/environments/windows-local) |
-| Docker | [Docker](/environments/docker) |
-
-## Stuck?
-
-- **Command not found** — open a new terminal, or add the bin directory the installer printed to your PATH
-- **The shell keeps asking you to sign in** — run `opensre account status`; expired, revoked, incomplete, or unreachable sessions do not open the shell
-- **Docker / `make` missing** — see [Quickstart troubleshooting](/quickstart#troubleshooting)
-
-Need deploy options beyond a laptop binary? See [Deployment](/deployment).
+See [Local configuration](/install-local) for storage and [Quickstart](/quickstart) for updates.

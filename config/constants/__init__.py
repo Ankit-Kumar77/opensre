@@ -944,6 +944,9 @@ if TYPE_CHECKING:
     from config.constants.smtp import (
         SMTP_USERNAME_ENV as SMTP_USERNAME_ENV,
     )
+    from config.constants.standalone import CUSTOM_HOME_NAME as CUSTOM_HOME_NAME
+    from config.constants.standalone import NO_TELEMETRY_ENV as NO_TELEMETRY_ENV
+    from config.constants.standalone import PROMPT_LOG_DISABLED_ENV as PROMPT_LOG_DISABLED_ENV
     from config.constants.telegram import (
         TELEGRAM_BOT_TOKEN_ENV as TELEGRAM_BOT_TOKEN_ENV,
     )

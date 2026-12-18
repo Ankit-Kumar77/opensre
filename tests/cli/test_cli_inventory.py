@@ -15,7 +15,6 @@ from surfaces.cli.app import cli
 #: adding or removing a command is a user-facing CLI surface change.
 EXPECTED_VISIBLE_COMMANDS = frozenset(
     {
-        "account",
         "ask",
         "auth",
         "config",
@@ -23,7 +22,6 @@ EXPECTED_VISIBLE_COMMANDS = frozenset(
         "debug",
         "doctor",
         "fleet",
-        "gateway",
         "guardrails",
         "health",
         "integrations",

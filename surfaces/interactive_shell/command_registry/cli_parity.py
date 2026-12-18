@@ -225,7 +225,7 @@ def _cmd_setup(session: Session, console: Console, args: list[str]) -> bool:  # 
     if session_terminal(session) is None:
         cli_cmd = " ".join(["uv run opensre setup", *args]).strip()
         message = (
-            "Setup signs in to an OpenSRE account and activates its hosted model. "
+            "Setup configures your LLM provider and model. "
             "It cannot run inside a Telegram chat.\n\n"
             f"Run on the server:\n  {cli_cmd}\n\n"
             "Configure integrations separately with `/integrations setup <service>`."
@@ -235,30 +235,6 @@ def _cmd_setup(session: Session, console: Console, args: list[str]) -> bool:  # 
         publish_headless_slash_response(session, message=message)
         return True
     return run_cli_command(console, ["setup", *args], capture_output=False, session=session)
-
-
-def _cmd_account(session: Session, console: Console, args: list[str]) -> bool:  # noqa: ARG001
-    subcommand = args[0].lower() if args else "status"
-    if session_terminal(session) is None and subcommand == "login":
-        message = (
-            "OpenSRE account login opens a browser and cannot run inside a chat.\n\n"
-            "Run on the server:\n  uv run opensre account login"
-        )
-        console.print()
-        console.print(message)
-        publish_headless_slash_response(session, message=message)
-        return True
-    capture_output = subcommand in {"status", "logout"}
-    handled = run_cli_command(
-        console, ["account", *args], capture_output=capture_output, session=session
-    )
-    if subcommand == "logout" and session_terminal(session) is not None:
-        from config.account import account_llm_route
-
-        if account_llm_route() is None:
-            console.print(f"[{DIM}]Signed out. Closing the interactive shell.[/]")
-            return False
-    return handled
 
 
 def _cmd_auth(session: Session, console: Console, args: list[str]) -> bool:  # noqa: ARG001
@@ -282,7 +258,6 @@ def _cmd_guardrails(session: Session, console: Console, args: list[str]) -> bool
 
 
 def _cmd_update(session: Session, console: Console, args: list[str]) -> bool:  # noqa: ARG001
-    # The install script streams its own terminal-aware progress UI.
     return run_cli_command(
         console,
         ["update", *args],
@@ -328,12 +303,6 @@ def _cmd_debug(session: Session, console: Console, args: list[str]) -> bool:
 
 COMMANDS: list[SlashCommand] = [
     SlashCommand(
-        "/account",
-        "Sign in to OpenSRE and inspect the local account.",
-        _cmd_account,
-        usage=("/account", "/account login", "/account status", "/account logout"),
-    ),
-    SlashCommand(
         "/auth",
         "Log in to LLM providers and inspect local auth state.",
         _cmd_auth,
@@ -347,9 +316,9 @@ COMMANDS: list[SlashCommand] = [
     ),
     SlashCommand(
         "/setup",
-        "First-run setup: OpenSRE account, hosted model, then the interactive shell.",
+        "Configure your LLM provider and model, then open the shell.",
         _cmd_setup,
-        usage=("/setup", "/setup --dev"),
+        usage=("/setup",),
     ),
     SlashCommand(
         "/onboard",
@@ -381,12 +350,12 @@ COMMANDS: list[SlashCommand] = [
     ),
     SlashCommand(
         "/update",
-        "Check for a newer version and update if available.",
+        "Show how to manage updates for this checkout.",
         _cmd_update,
     ),
     SlashCommand(
         "/uninstall",
-        "Remove OpenSRE and all local data from this machine.",
+        "Show how this checkout protects local data.",
         _cmd_uninstall,
     ),
     SlashCommand(

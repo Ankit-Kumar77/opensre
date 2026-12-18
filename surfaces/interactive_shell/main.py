@@ -12,21 +12,11 @@ from rich.console import Console
 
 from config.repl_config import ReplConfig
 from core.agent_harness import SessionManager
-from infrastructure.analytics.github_identity import identify_saved_github_username
 from infrastructure.logging import install_shell_log_handler, quiet_noisy_third_party_loggers
 from infrastructure.terminal.theme import set_active_theme
 from surfaces.interactive_shell.controller import InteractiveShellController
 from surfaces.interactive_shell.runtime.context import create_repl_runtime
-from surfaces.interactive_shell.runtime.startup.account_gate import (
-    pass_sign_in_gate,
-)
-from surfaces.interactive_shell.runtime.startup.demo_picker import (
-    demo_already_offered,
-    offer_demo,
-    should_offer_demo,
-)
 from surfaces.interactive_shell.runtime.startup.initial_input import run_initial_input
-from surfaces.interactive_shell.runtime.startup.loop_suggestions import offer_loop_suggestions
 from surfaces.interactive_shell.ui.terminal_ui import render_terminal_ui
 from surfaces.shared.terminal.banner import animate_launch_wordmark
 from surfaces.shared.terminal.components.rendering import repl_clear_screen
@@ -57,7 +47,6 @@ async def run_repl_async(
     # Keep MCP schema-cache warnings / httpx chatter off the transcript —
     # progress is soft status lines, not library WARNINGs.
     quiet_noisy_third_party_loggers()
-    identify_saved_github_username()
 
     cfg = config or ReplConfig.load()
     set_active_theme(cfg.theme)
@@ -77,10 +66,6 @@ async def run_repl_async(
             after_banner()
         session.warm_resolved_integrations()
         return run_initial_input(initial_input, session, out)
-
-    # The sign-in gate runs once, in the synchronous ``run_repl`` entrypoint,
-    # where it interleaves with the launch-banner paint. This coroutine is the
-    # shell body only; embedders driving it directly manage their own auth.
 
     # Open the session file now that we know this is an interactive REPL run.
     SessionManager.for_session(session).open_store(session)
@@ -107,17 +92,6 @@ async def run_repl_async(
                 slash_command=slash_command,
             ):
                 return 1
-        else:
-            # First interactive start: offer the demo picker. Only fall through
-            # to loop suggestions when the picker was skipped or already done —
-            # a selected demo that failed to start must not open the other menu.
-            if should_offer_demo():
-                queued = offer_demo(session, out)
-                if not queued and demo_already_offered():
-                    offer_loop_suggestions(session, out)
-            else:
-                offer_loop_suggestions(session, out)
-
         await InteractiveShellController(
             runtime_context,
             config=cfg,
@@ -175,10 +149,6 @@ def run_repl(
     finish_banner: Callable[[], None] | None = None
     try:
         if not initial_input:
-            if not pass_sign_in_gate(out):
-                return 0
-            # Wipe the calling shell or completed sign-in screen so the REPL
-            # reads as its own screen, then boot it under the launch animation.
             repl_clear_screen()
             finish_banner = _start_launch_banner(out)
 

@@ -1,12 +1,4 @@
-"""The ``opensre`` process entrypoint: composes the CLI, the interactive shell and the gateway entry.
-
-The surfaces are peers and do not import each other; this module is the one
-place that knows all of them. A bare ``opensre`` on a terminal opens the shell,
-``opensre <command>`` runs the CLI, and ``opensre gateway start --foreground``
-runs the gateway attached — each through a callable handed to the CLI as its
-:class:`~surfaces.cli.host.CliHost`. The console script and the frozen binary
-both start here, so neither loses the shell.
-"""
+"""Compose the command-line and interactive surfaces for standalone use."""
 
 from __future__ import annotations
 
@@ -31,26 +23,22 @@ def _launch_shell(
     )
 
 
-def _start_gateway_foreground() -> None:
-    from surfaces.gateway_entry import start_gateway
-
-    start_gateway()
-
-
 def _host() -> CliHost:
     from surfaces.cli.host import CliHost
 
     return CliHost(
         launch_shell=_launch_shell,
-        start_gateway_foreground=_start_gateway_foreground,
     )
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run ``opensre`` with the shell and the gateway entry wired in; return the exit status."""
-    from surfaces.cli.app import main as cli_main
+    """Select standalone defaults before imports resolve paths or initialize analytics."""
+    from config.standalone import standalone_cli
 
-    return cli_main(argv, host=_host())
+    with standalone_cli():
+        from surfaces.cli.app import main as cli_main
+
+        return cli_main(argv, host=_host())
 
 
 __all__ = ["main"]

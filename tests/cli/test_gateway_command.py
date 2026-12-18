@@ -2,11 +2,15 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import click
 import pytest
 from click.testing import CliRunner
 
-from surfaces.cli.app import cli
+from surfaces.cli.commands.gateway import gateway_command
 from surfaces.cli.host import CLI_HOST_CONTEXT_KEY, CliHost
+
+# Exercise the isolated gateway implementation without exposing it in the custom CLI.
+cli = click.Group(commands={"gateway": gateway_command})
 
 
 @pytest.fixture

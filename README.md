@@ -4,7 +4,9 @@
   <img src="docs/logo/opensre-logo-white.svg" alt="OpenSRE" width="360" />
 </p>
 
-<h1>OpenSRE v0.1: Build Your Own AI SRE Agents</h1>
+<h1>OpenSRE Custom · Standalone SRE investigations</h1>
+
+<p><strong>Independent CLI fork of <a href="https://github.com/Tracer-Cloud/opensre">Tracer-Cloud/OpenSRE</a> at <code>1a81e1a1b</code>.</strong> No product login or web gateway required. <a href="#install">Run this branch</a>.</p>
 
 <p>The open-source framework for AI SRE agents, and the training and evaluation environment they need to improve. Connect the 60+ tools you already run, define your own workflows, and answer production questions on your own infrastructure.</p>
 
@@ -29,7 +31,7 @@
 
 <p align="center">
   <strong>
-    <a href="https://www.opensre.com/docs/quickstart">Quickstart</a> ·
+    <a href="docs/quickstart.mdx">Quickstart</a> ·
     <a href="https://www.opensre.com/docs">Docs</a> ·
     <a href="https://opensre.com/docs/faq">FAQ</a> ·
     <a href="https://trust.tracer.cloud/">Security</a>
@@ -86,105 +88,34 @@ Our mission is to build AI SRE agents on top of this, scale it to thousands of r
 
 ## Install
 
-The root installer URL auto-detects Unix shell vs PowerShell and installs the latest build from `main`. OpenSRE moves quickly, so `main` is the latest stable version for normal installs.
-
-macOS / Linux:
+Use Python 3.12 or newer and `uv`. From a checkout of `opensre-custom`, run
 
 ```bash
-curl -fsSL https://install.opensre.com | bash
+uv sync --frozen
+uv run --frozen opensre
 ```
 
-The macOS/Linux installer does not require sudo. If no writable bin directory is already on `PATH`, it installs to `~/.local/bin` and prints the shell command to apply the PATH update.
-
-Equivalent explicit main-channel form:
-
-```bash
-curl -fsSL https://install.opensre.com | bash -s -- --main
-```
-
-Homebrew:
-
-```bash
-brew tap tracer-cloud/tap
-brew install tracer-cloud/tap/opensre
-```
-
-Windows (PowerShell):
-
-```powershell
-irm https://install.opensre.com | iex
-```
-
-<!--
-```bash
-pipx install opensre
-``` -->
-
----
+Use the source checkout for this branch. The public installers and Homebrew package install upstream OpenSRE. In an existing virtual environment you can also run `.venv\Scripts\opensre.exe` on Windows or `.venv/bin/opensre` on Linux and macOS.
 
 ## Quick Start
 
-Contributors: start at [`main.py`](main.py) for the process entrypoint map.
-
-Create or sign in to your OpenSRE account once. Setup activates the hosted model:
+Open the shell directly without an OpenSRE account. Use `/setup` inside the shell or run the wizard from your terminal to select a provider and model.
 
 ```bash
-opensre setup
+uv run --frozen opensre setup
+uv run --frozen opensre integrations setup kubernetes
+uv run --frozen opensre ask "why did checkout latency increase today?"
 ```
 
-Webapp contributors can run `opensre setup --dev` to authenticate through `http://localhost:3000`.
+The shell opens before you choose a model. Investigations require a working provider. For a local model, select Ollama and an installed tool-capable model. Cloud providers and integrations may require credentials. Connect only the services you need and use read-only credentials for diagnosis.
 
-**Interactive shell** — with no subcommand, `opensre` validates your account and starts a REPL (TTY required). You can exit and stay signed out, but the shell only opens for an active account. Describe incidents in plain language, watch the agent work, and use slash commands for session control (`/help`, `/status`, `/cost`, `/sessions`, `/resume`, `/compact`, `/new`, `/exit`), integrations (`/integrations list`, `/integrations verify`), and local agent fleet monitoring (`/agents`). Ctrl+C cancels an in-flight turn without losing session state. See **[interactive shell commands](https://www.opensre.com/docs/interactive-shell-commands)** for the full reference.
+Use `/help` for commands, `/status` for session details, `/model show` for the current provider, `/effort` for reasoning effort and `/exit` to leave. Standalone sessions start with `/auto off` so the agent requests approval for tool actions.
 
-```bash
-opensre
-```
-
-**Headless CLI** — run one agent turn non-interactively from a terminal, script, or CI job:
-
-```bash
-opensre ask "why is checkout-api slow?"
-```
-
-See **[Headless CLI](https://www.opensre.com/docs/headless-cli)** for stdin prompts, JSON output, and tool approvals.
-
-**From Python** — drive the agent in-process from your own code (source checkout required):
-
-```python
-from core.agent_harness import AgentSession
-
-session = AgentSession.start()
-result = session.chat("why is checkout-api slow?")
-if result.answered:
-    print(result.primary_response_text)
-```
-
-See **[Python API](https://www.opensre.com/docs/python-api)** for sessions, conversations, and custom output sinks.
-
-**For your team's daily loop:** embed OpenSRE in the Python services and automations your teammates already use.
-Start with the in-repo [Python API guide](docs/python-api.mdx), then use it every day to make incident response repeatable.
-
-Other useful commands:
-
-```bash
-opensre integrations setup
-opensre agents scan
-opensre update
-opensre uninstall   # remove opensre and all local data
-```
-
----
+Manage updates explicitly through Git. `opensre update --check` compares upstream releases only. Running `opensre update` or `opensre uninstall` in the custom CLI leaves the checkout and local data intact.
 
 ## Deployment
 
-Two primary AWS EC2 paths and a general hosted option:
-
-- **Gateway (AMI + systemd):** `make build-gateway-image` then `make deploy-gateway` — Telegram gateway only, no Docker; the gateway is installed into a server image that new servers start from.
-- **Hosted (Railway / ECS / Vercel):** deploy with the repo `Dockerfile`; set `LLM_PROVIDER` and the matching API key (see [`.env.example`](.env.example)), plus `DATABASE_URI` and `REDIS_URI` if persistence is needed.
-
-**[Full deployment steps and prerequisites → DEPLOYMENT.md](DEPLOYMENT.md)**
-
----
+This branch runs from a terminal. The upstream gateway and deployment sources remain for reference. The custom CLI does not expose a gateway command.
 
 ## How OpenSRE Works
 
@@ -282,15 +213,9 @@ OpenSRE is designed with production environments in mind: structured and auditab
 
 ## Telemetry
 
-PostHog (product analytics) and Sentry (errors) are **opt-out**. Quick disable:
+The CLI defaults to `~/.opensre-custom` for local state and its `.env` file. Set `OPENSRE_HOME` or `OPENSRE_PROJECT_ENV_PATH` before launch only if you want different locations. Check inherited settings so they do not point to another installation. Existing environment values take precedence. Never commit credentials.
 
-```bash
-export OPENSRE_NO_TELEMETRY=1
-```
-
-**[Full matrix, DSN override, and local event logging → docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#telemetry-and-privacy)**
-
----
+Product analytics, external error reporting and the dedicated prompt log default to off. Local session history still persists. Prompts and evidence can reach your selected model provider and configured integrations. The standalone CLI ignores OpenSRE account metadata and does not sync credentials to the hosted vault.
 
 ## License
 

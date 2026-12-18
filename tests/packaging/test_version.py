@@ -67,13 +67,13 @@ def test_dev_default_when_metadata_pyproject_and_git_all_missing(monkeypatch, tm
     assert version_module.get_opensre_version() == "0.1"
 
 
-def test_dev_checkout_expands_to_the_dated_main_build_shape(monkeypatch) -> None:
-    # A dev checkout expands the base to the release shape ``0.1.Y.M.D+main.<sha>``.
+def test_dev_checkout_expands_to_the_dated_custom_build_shape(monkeypatch) -> None:
+    # A dev checkout expands the base to the release shape ``0.1.Y.M.D+custom.<sha>``.
     monkeypatch.setattr(version_module.importlib.metadata, "version", _raise_package_not_found)
     monkeypatch.setattr(version_module, "_pyproject_version", lambda: "0.1")
     _git_head_at(monkeypatch, "85fd865")
 
-    assert version_module.get_opensre_version() == "0.1.2026.8.27+main.85fd865"
+    assert version_module.get_opensre_version() == "0.1.2026.8.27+custom.85fd865"
 
 
 def test_dev_build_version_is_deterministic_for_a_fixed_commit_and_clock(monkeypatch) -> None:
@@ -85,4 +85,4 @@ def test_dev_build_version_is_deterministic_for_a_fixed_commit_and_clock(monkeyp
     first = version_module.get_opensre_version()
     second = version_module.get_opensre_version()
 
-    assert first == second == "0.1.2026.8.27+main.85fd865"
+    assert first == second == "0.1.2026.8.27+custom.85fd865"

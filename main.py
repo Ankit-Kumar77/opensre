@@ -5,10 +5,7 @@ Prefer the ``opensre`` console script in normal use. This module exists so
 ``surfaces.entrypoint:main``.
 
 This covers the interactive shell, the landing page, and every one-shot
-subcommand. The gateway daemon is a separate process entry managed via
-``opensre gateway start`` (CLI wires slash ports). Bare ``python -m gateway``
-fails closed — ``gateway`` and ``surfaces`` are peer packages that must not
-import each other.
+subcommand. This branch keeps the interactive shell independent of the gateway.
 
 Shared process setup — environment, error reporting, adapter registration —
 lives in ``bootstrap.process``. Each host picks a profile rather than repeating

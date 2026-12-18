@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import os
 from typing import Literal
 
@@ -80,7 +79,6 @@ from surfaces.shared.llm_setup.provider_choices import (
 )
 
 WIZARD_TOTAL_STEPS = 2
-logger = logging.getLogger(__name__)
 
 __all__ = [
     "DEFAULT_GITHUB_MCP_MODE",
@@ -98,17 +96,6 @@ def build_demo_action_response() -> dict:
     from tools.system.sre_guidance_tool import get_sre_guidance
 
     return get_sre_guidance(topic="recovery_remediation", max_topics=1)
-
-
-def _seed_onboarding_loops() -> int:
-    """Seed starter scheduled loops after onboarding completes."""
-    from infrastructure.scheduling.scheduler.loops import seed_starter_loops
-
-    try:
-        return len(seed_starter_loops())
-    except Exception:
-        logger.debug("Failed to seed onboarding starter loops", exc_info=True)
-        return 0
 
 
 def _onboarding_provider_options() -> tuple[ProviderOption, ...]:
@@ -494,8 +481,6 @@ def run_llm_setup(
         # straight to .env and never reaches this sink; it only lands here when
         # its .env write failed and the user picked "continue without saving".
         os.environ.update(session_env_sink)
-
-    _seed_onboarding_loops()
 
     step_header(summary_step, total_steps, "Summary")
     render_saved_summary(

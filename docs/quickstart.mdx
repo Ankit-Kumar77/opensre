@@ -3,120 +3,43 @@ title: "Quickstart"
 slug: "quickstart"
 ---
 
-<Steps>
-  <Step title="Install OpenSRE">
-    <Tabs>
-      <Tab title="macOS / Linux">
-        Choose one install method. The one-line installer tracks the latest stable build from `main`.
+## Run the standalone CLI
 
-        ```bash
-        brew tap tracer-cloud/tap
-        brew install tracer-cloud/tap/opensre
-        ```
-
-        ```bash
-        curl -fsSL https://install.opensre.com | bash
-        ```
-
-        <Frame>
-          ![Installing OpenSRE with the one-line curl installer](/images/quickstart-install.gif)
-        </Frame>
-      </Tab>
-      <Tab title="Windows">
-        ```powershell
-        irm https://install.opensre.com | iex
-        ```
-
-        <Frame>
-          ![Installing OpenSRE on Windows with the PowerShell installer](/images/quickstart-install-windows.gif)
-        </Frame>
-      </Tab>
-    </Tabs>
-
-  </Step>
-
-  <Step title="Setup">
-    Run first-run setup to create or sign in to your OpenSRE account:
-
-    ```bash
-    opensre setup
-    ```
-
-    The browser opens the OpenSRE sign-up page, where you can use email or another enabled provider. A successful login activates the OpenSRE-hosted model. When setup finishes, OpenSRE validates the new session and opens the interactive shell. Add integrations later with `opensre integrations setup <service>` when you want OpenSRE to query a specific tool.
-
-    <Tabs>
-      <Tab title="macOS / Linux">
-        <Frame>
-          ![Signing in to an OpenSRE account from setup](/images/quickstart-onboard.gif)
-        </Frame>
-      </Tab>
-      <Tab title="Windows">
-        <Frame>
-          ![Onboarding OpenSRE on Windows with the setup wizard](/images/quickstart-onboard-windows.gif)
-        </Frame>
-      </Tab>
-    </Tabs>
-
-  </Step>
-
-  <Step title="Ask your first question">
-    Choose either path — both use the same local `opensre` binary:
-
-    **Interactive prompt shell** — start OpenSRE with no arguments (TTY). The shell opens only after the webapp validates your account; choosing **Exit and stay signed out** leaves account-independent CLI commands available:
-
-    ```bash
-    opensre
-    ```
-
-    **One-shot headless run** — a single agent turn from your shell or a CI job:
-
-    ```bash
-    opensre ask "why did checkout latency increase today?"
-    ```
-
-    OpenSRE reasons across your connected systems, calling the tools it needs, and prints the answer. See [Headless CLI](/headless-cli) for tool approvals, `--json` output, and exit codes.
-
-    Inside the interactive shell, `/help` lists commands, `/status` shows the current setup, `/effort` changes reasoning effort, and `/exit` closes the shell.
-
-    <Tabs>
-      <Tab title="macOS / Linux">
-        <Frame>
-          ![Running an OpenSRE turn on a sample incident](/images/quickstart-investigate.gif)
-        </Frame>
-      </Tab>
-      <Tab title="Windows">
-        <Frame>
-          ![Running an OpenSRE turn on Windows](/images/quickstart-investigate-windows.gif)
-        </Frame>
-      </Tab>
-    </Tabs>
-
-  </Step>
-
-  <Step title="Keep up to date">
-    ```bash
-    opensre update
-    ```
-  </Step>
-</Steps>
-
-## Uninstall
-
-To remove opensre and all its local data from your machine:
+Use Python 3.12 or newer and `uv`. From a checkout of `opensre-custom`, run
 
 ```bash
-opensre uninstall
+uv sync --frozen
+uv run --frozen opensre
 ```
 
-Pass `--yes` to skip the confirmation prompt:
+Use the source checkout for this branch. The public installers and Homebrew package install upstream OpenSRE. In an existing virtual environment you can also run `.venv\Scripts\opensre.exe` on Windows or `.venv/bin/opensre` on Linux and macOS.
+
+## Start an investigation
+
+Open the shell directly without an OpenSRE account. Use `/setup` inside the shell or run the wizard from your terminal to select a provider and model.
 
 ```bash
-opensre uninstall --yes
+uv run --frozen opensre setup
+uv run --frozen opensre integrations setup kubernetes
+uv run --frozen opensre ask "why did checkout latency increase today?"
 ```
+
+The shell opens before you choose a model. Investigations require a working provider. For a local model, select Ollama and an installed tool-capable model. Cloud providers and integrations may require credentials. Connect only the services you need and use read-only credentials for diagnosis.
+
+Use `/help` for commands, `/status` for session details, `/model show` for the current provider, `/effort` for reasoning effort and `/exit` to leave. Standalone sessions start with `/auto off` so the agent requests approval for tool actions.
+
+## Configuration and privacy
+
+The CLI defaults to `~/.opensre-custom` for local state and its `.env` file. Set `OPENSRE_HOME` or `OPENSRE_PROJECT_ENV_PATH` before launch only if you want different locations. Check inherited settings so they do not point to another installation. Existing environment values take precedence. Never commit credentials.
+
+Product analytics, external error reporting and the dedicated prompt log default to off. Local session history still persists. Prompts and evidence can reach your selected model provider and configured integrations. The standalone CLI ignores OpenSRE account metadata and does not sync credentials to the hosted vault.
+
+## Updates
+
+Manage updates explicitly through Git. `opensre update --check` compares upstream releases only. Running `opensre update` or `opensre uninstall` in the custom CLI leaves the checkout and local data intact.
 
 ## Troubleshooting
 
-- **Docker is not running**: Start Docker Desktop, OrbStack, or Colima before running setup.
-- **`make` is missing**: Install it via your package manager (`brew install make` on macOS, `choco install make` on Windows).
-- **The shell does not open after login**: Run `opensre account status`. The webapp must be reachable and the stored account token and metadata must both be valid.
-- **You want to stay signed out**: Choose **Exit and stay signed out** at startup. Commands such as `opensre account`, `opensre doctor`, and `opensre integrations` remain available, but the interactive shell stays closed.
+- If you see an OpenSRE login screen, run `uv run --frozen opensre --version` in the custom checkout. Source builds include `+custom.` in their version.
+- If a model request fails, run `/model show` and `/setup`. Restart the shell after changing environment variables. Check the provider endpoint and any credentials it requires.
+- If a service is missing, run `opensre integrations list` and confirm that the shell and setup command use the same configuration directory.

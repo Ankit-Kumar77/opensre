@@ -9,8 +9,8 @@ from pathlib import Path
 
 #: Base public version when no full release string is available.
 _DEV_BASE_VERSION = "0.1"
-#: Local-version channel for dev builds — the same lineage releases build from.
-_DEV_CHANNEL = "main"
+#: Distinguish source runs from official main-channel releases.
+_DEV_CHANNEL = "custom"
 
 
 def _installed_version() -> str | None:
@@ -34,7 +34,7 @@ def _pyproject_version() -> str | None:
 
 
 def _dev_build_version(base: str) -> str:
-    """Expand *base* to the release shape ``base.Y.M.D+main.<sha>`` from git.
+    """Expand *base* to the release shape ``base.Y.M.D+custom.<sha>`` from git.
 
     Mirrors the release version so a dev checkout reports the same specific
     build shape. Falls back to *base* when git metadata is unreadable (a

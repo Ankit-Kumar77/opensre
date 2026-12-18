@@ -48,9 +48,6 @@ def _raw_help_sections() -> list[HelpSection]:
     from surfaces.interactive_shell.command_registry.diagnostics_cmds import (
         COMMANDS as DIAGNOSTICS_CMDS,
     )
-    from surfaces.interactive_shell.command_registry.gateway_cmds import (
-        COMMANDS as GATEWAY_CMDS,
-    )
     from surfaces.interactive_shell.command_registry.integrations import COMMANDS as INT_CMDS
     from surfaces.interactive_shell.command_registry.loops_cmds import COMMANDS as LOOPS_CMDS
     from surfaces.interactive_shell.command_registry.memory_cmds import (
@@ -91,7 +88,7 @@ def _raw_help_sections() -> list[HelpSection]:
         ("Remote sync", list(REMOTE_SYNC_CMDS)),
         (
             "Tasks",
-            list(WORK_CMDS) + list(LOOPS_CMDS) + list(TASK_CMDS) + list(GATEWAY_CMDS),
+            list(WORK_CMDS) + list(LOOPS_CMDS) + list(TASK_CMDS),
         ),
         ("Theme", list(THEME_CMDS)),
         ("Agents", list(AGENTS_CMDS)),

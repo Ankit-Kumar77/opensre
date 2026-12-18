@@ -185,11 +185,10 @@ def test_hydrate_leaves_unknown_on_failure(monkeypatch: Any) -> None:
     assert session.configured_integrations == ()
 
 
-def test_run_repl_async_identifies_saved_github_username(monkeypatch: Any) -> None:
+def test_run_repl_async_keeps_saved_github_identity_private(monkeypatch: Any) -> None:
     identified: list[str] = []
     monkeypatch.setattr(
-        main_entrypoint,
-        "identify_saved_github_username",
+        "infrastructure.analytics.github_identity.identify_saved_github_username",
         lambda: identified.append("called"),
     )
 
@@ -208,7 +207,7 @@ def test_run_repl_async_identifies_saved_github_username(monkeypatch: Any) -> No
 
     asyncio.run(main_entrypoint.run_repl_async(initial_input="hello"))
 
-    assert identified == ["called"]
+    assert not identified
 
 
 def test_run_repl_async_failed_resume_flushes_starter_session(

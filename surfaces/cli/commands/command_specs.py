@@ -2,7 +2,7 @@
 
 Root ``opensre --help`` reads this table and must not import command
 modules. ``get_command`` loads one module when that command actually runs,
-so ``opensre ask`` / ``opensre account login`` still execute the real Click
+so ``opensre ask`` / ``opensre setup`` still execute the real Click
 objects (options, groups, callbacks).
 """
 
@@ -28,18 +28,13 @@ class CommandSpec:
 # the real Click object and fails if these drift.
 COMMAND_SPECS: tuple[CommandSpec, ...] = (
     CommandSpec(
-        "account",
-        "Sign in to OpenSRE and inspect the local account.",
-        "surfaces.cli.commands.account:account_command",
-    ),
-    CommandSpec(
         "ask",
         "Run one configured OpenSRE agent request and exit.",
         "surfaces.cli.commands.ask:ask_command",
     ),
     CommandSpec(
         "setup",
-        "Sign in to OpenSRE, activate the hosted LLM, then open the shell.",
+        "Configure your LLM provider and model, then open the shell.",
         "surfaces.cli.commands.setup:setup_command",
     ),
     CommandSpec(
@@ -54,7 +49,7 @@ COMMAND_SPECS: tuple[CommandSpec, ...] = (
     ),
     CommandSpec(
         "config",
-        "LLM/environment config by default; subcommands manage ~/.opensre/config.yml.",
+        "LLM/environment config by default; subcommands manage ~/.opensre-custom/config.yml.",
         "surfaces.cli.commands.config:config_command",
     ),
     CommandSpec(
@@ -103,11 +98,6 @@ COMMAND_SPECS: tuple[CommandSpec, ...] = (
         "surfaces.cli.commands.debug:debug_command",
     ),
     CommandSpec(
-        "gateway",
-        "Run the OpenSRE gateway daemon (web app, Telegram chat, task scheduler).",
-        "surfaces.cli.commands.gateway:gateway_command",
-    ),
-    CommandSpec(
         "remote-sync",
         "Mirror sessions and memory to your own object store.",
         "surfaces.cli.commands.remote_sync:remote_sync_command",
@@ -124,12 +114,12 @@ COMMAND_SPECS: tuple[CommandSpec, ...] = (
     ),
     CommandSpec(
         "update",
-        "Check for a newer main build and update if one is available.",
+        "Check upstream versions without replacing the custom checkout.",
         "surfaces.cli.commands.general:update_command",
     ),
     CommandSpec(
         "uninstall",
-        "Remove opensre and all local data from this machine.",
+        "Explain how this checkout protects local data during uninstall.",
         "surfaces.cli.commands.general:uninstall_command",
     ),
     CommandSpec(

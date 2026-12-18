@@ -31,6 +31,7 @@ from config.constants.billing import (
     WEBAPP_URL_ENV,
 )
 from config.constants.organization import organization_id
+from config.standalone import is_standalone_cli
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,8 @@ def webapp_shared_secret() -> str:
     and the 401 is indistinguishable from an empty result. Returns "" when
     unset, which leaves the vault switched off.
     """
+    if is_standalone_cli():
+        return ""
     return (os.getenv(USAGE_SECRET_ENV) or "").strip()
 
 
@@ -77,6 +80,8 @@ def _credential_as_text(value: object) -> str:
 
 def _write_target() -> tuple[str, str, str] | None:
     """Return ``(base_url, organization_id, token)`` when writes can be sent."""
+    if is_standalone_cli():
+        return None
     base_url = _env(WEBAPP_URL_ENV).rstrip("/")
     org = _organization_id()
     token = webapp_shared_secret() if base_url and org else ""
@@ -175,6 +180,8 @@ def fetch_webapp_org_integrations() -> list[dict[str, Any]] | None:
     fleet rather than one tenant, so a caller-supplied id would let any caller
     read another organization's credentials.
     """
+    if is_standalone_cli():
+        return None
     base_url = _env(WEBAPP_URL_ENV).rstrip("/")
     org = _organization_id()
     if not (base_url and org):

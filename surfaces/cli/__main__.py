@@ -1,14 +1,17 @@
-"""Make the package executable: ``python -m surfaces.cli``.
-
-The CLI itself is defined in :mod:`surfaces.cli.app`. This module launches the
-command surface **alone**: no interactive shell to fall back to and no
-foreground gateway runner, because those come from the process entrypoint. For
-the whole product use ``opensre`` or ``python -m surfaces``.
-"""
+"""Launch just the command surface. Use opensre for the interactive shell."""
 
 from __future__ import annotations
 
-from surfaces.cli.app import main
+from config.standalone import standalone_cli
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Apply the same local policy as the console script."""
+    with standalone_cli():
+        from surfaces.cli.app import main as cli_main
+
+        return cli_main(argv)
+
 
 __all__ = ["main"]
 

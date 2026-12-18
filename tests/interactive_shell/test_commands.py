@@ -106,17 +106,9 @@ class TestDispatchSlash:
         assert "timed out" in buf.getvalue()
         assert session.history[-1]["ok"] is False
 
-    def test_account_logout_closes_shell_before_another_model_turn(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from surfaces.interactive_shell.command_registry import cli_parity as m
-
-        monkeypatch.setattr(m, "run_cli_command", lambda *_args, **_kwargs: True)
-        monkeypatch.setattr("config.account.account_llm_route", lambda: None)
-        console, output = _capture()
-
-        assert dispatch_slash("/account logout", Session(), console) is False
-        assert "Closing the interactive shell" in output.getvalue()
+    def test_shell_excludes_hosted_commands(self) -> None:
+        assert "/account" not in SLASH_COMMANDS
+        assert "/gateway" not in SLASH_COMMANDS
 
     def test_help_lists_all_commands(self) -> None:
         session = Session()
@@ -2237,8 +2229,8 @@ class TestCliDelegatedCommands:
         console, buf = _capture()
         session = Session()
 
-        assert m._cmd_setup(session, console, ["--dev"]) is True
-        assert "uv run opensre setup --dev" in buf.getvalue()
+        assert m._cmd_setup(session, console, []) is True
+        assert "uv run opensre setup" in buf.getvalue()
 
 
 def test_alerts_inactive_prints_enable_instructions(monkeypatch: pytest.MonkeyPatch) -> None:

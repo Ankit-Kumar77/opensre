@@ -339,7 +339,7 @@ def test_main_debug_sentry_exits_nonzero_when_flush_fails(monkeypatch, capsys) -
     assert "Sentry flush sent: no" in output
 
 
-def test_main_emits_first_run_install_before_cli_invoked(
+def test_main_with_analytics_opt_in_emits_first_run_install_before_cli_invoked(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys
 ) -> None:
     # This test validates analytics event ordering only; avoid real Sentry init
@@ -354,7 +354,7 @@ def test_main_emits_first_run_install_before_cli_invoked(
     provider._cached_identity_persistence = "unknown"
     provider._first_run_marker_created_this_process = False
     provider._pending_user_id_load_failures.clear()
-    monkeypatch.delenv("OPENSRE_NO_TELEMETRY", raising=False)
+    monkeypatch.setenv("OPENSRE_NO_TELEMETRY", "0")
     monkeypatch.delenv("OPENSRE_ANALYTICS_DISABLED", raising=False)
     monkeypatch.delenv("OPENSRE_SENTRY_DISABLED", raising=False)
     monkeypatch.delenv("DO_NOT_TRACK", raising=False)

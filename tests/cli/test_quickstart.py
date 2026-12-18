@@ -82,16 +82,13 @@ def release_api_url() -> Iterator[str]:
 def test_quickstart_doc_lists_every_user_command() -> None:
     text = QUICKSTART_MDX.read_text(encoding="utf-8")
     for needle in (
-        "brew tap tracer-cloud/tap",
-        "brew install tracer-cloud/tap/opensre",
-        "curl -fsSL https://install.opensre.com | bash",
-        "irm https://install.opensre.com | iex",
+        "uv sync --frozen",
+        "opensre-custom",
         "opensre setup",
         "opensre\n",
         'opensre ask "why did checkout latency increase today?"',
         "opensre update",
-        "opensre uninstall",
-        "opensre uninstall --yes",
+        "OPENSRE_HOME",
         "/help",
         "/status",
         "/effort",
@@ -151,8 +148,8 @@ def test_quickstart_setup_help(cli_sandbox: CliSandbox) -> None:
     result = _run_cli(cli_sandbox, "setup", "--help")
 
     assert result.exit_code == 0
-    assert "--dev" in result.stdout
-    assert "localhost:3000" in result.stdout
+    assert "LLM provider" in result.stdout
+    assert "--dev" not in result.stdout
 
 
 def test_quickstart_onboard_help(cli_sandbox: CliSandbox) -> None:

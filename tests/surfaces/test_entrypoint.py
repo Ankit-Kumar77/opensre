@@ -1,4 +1,4 @@
-"""``surfaces.entrypoint`` is the one place that composes the CLI, the shell and the gateway entry."""
+"""``surfaces.entrypoint`` is the one place that composes the CLI and shell."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ def test_entrypoint_hands_the_cli_a_host_that_opens_the_shell_with_the_click_gro
         # Act
         exit_code = main(["--no-interactive"])
         host = captured[0]
+        assert host.start_gateway_foreground is None
         assert host.launch_shell is not None
         shell_exit = host.launch_shell(_config(), "abc123", _after_banner)
 
@@ -41,25 +42,6 @@ def test_entrypoint_hands_the_cli_a_host_that_opens_the_shell_with_the_click_gro
 
 def _after_banner() -> None:
     """Stand-in for the launch work the CLI defers until the banner is painted."""
-
-
-def test_entrypoint_hands_the_cli_a_foreground_gateway_runner() -> None:
-    captured: list[CliHost] = []
-
-    def _fake_cli_main(argv: list[str] | None, *, host: CliHost) -> int:
-        captured.append(host)
-        return 0
-
-    with (
-        patch("surfaces.cli.app.main", _fake_cli_main),
-        patch("surfaces.gateway_entry.start_gateway") as fake_start,
-    ):
-        main(["gateway", "start", "--foreground"])
-        host = captured[0]
-        assert host.start_gateway_foreground is not None
-        host.start_gateway_foreground()
-
-    fake_start.assert_called_once_with()
 
 
 def _config():

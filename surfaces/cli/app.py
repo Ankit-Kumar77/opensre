@@ -191,14 +191,14 @@ def _run_without_subcommand(
     type=click.Choice(["classic", "pinned"]),
     default=None,
     help="Interactive-shell layout: 'classic' (scrolling) or 'pinned' (fixed "
-    "input bar). Overrides OPENSRE_LAYOUT env var and ~/.opensre/config.yml.",
+    "input bar). Overrides OPENSRE_LAYOUT env var and ~/.opensre-custom/config.yml.",
 )
 @click.option(
     "--theme",
     type=ThemeParamType(),
     default=None,
     help="Interactive-shell color palette. Overrides OPENSRE_THEME env var "
-    "and ~/.opensre/config.yml interactive.theme.",
+    "and ~/.opensre-custom/config.yml interactive.theme.",
 )
 @click.pass_context
 def cli(

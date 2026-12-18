@@ -9,11 +9,6 @@ import time
 import click
 
 from config.version import get_opensre_version
-from infrastructure.analytics.capture import (
-    capture_update_completed,
-    capture_update_failed,
-    capture_update_started,
-)
 from infrastructure.process.exit_codes import ERROR, SUCCESS
 from infrastructure.process.runtime_flags import is_json_output, is_yes
 
@@ -21,7 +16,12 @@ from infrastructure.process.runtime_flags import is_json_output, is_yes
 @click.command(name="uninstall")
 @click.option("--yes", "-y", "local_yes", is_flag=True, help="Skip the confirmation prompt.")
 def uninstall_command(local_yes: bool) -> None:
-    """Remove opensre and all local data from this machine."""
+    """Explain how this checkout protects local data during uninstall."""
+    from config.standalone import is_standalone_cli
+
+    if is_standalone_cli():
+        click.echo("This custom checkout is Git-managed. No installation or user data was removed.")
+        return
     from surfaces.cli.lifecycle.uninstall import run_uninstall
 
     raise SystemExit(run_uninstall(yes=local_yes or is_yes()))
@@ -34,23 +34,14 @@ def uninstall_command(local_yes: bool) -> None:
     is_flag=True,
     help="Report whether an update is available without installing.",
 )
-@click.option("--yes", "-y", "local_yes", is_flag=True, help="Skip the confirmation prompt.")
-def update_command(check_only: bool, local_yes: bool) -> None:
-    """Check for a newer main build and update if one is available."""
+def update_command(check_only: bool) -> None:
+    """Check upstream versions without replacing the custom checkout."""
+    if not check_only:
+        click.echo("Manage opensre-custom through Git. Use --check to compare upstream versions.")
+        return
     from surfaces.cli.lifecycle.update import run_update
 
-    capture_update_started(check_only=check_only)
-    try:
-        exit_code = run_update(check_only=check_only, yes=local_yes or is_yes())
-    except Exception as exc:
-        capture_update_failed(check_only=check_only, reason=type(exc).__name__)
-        raise
-
-    capture_update_completed(
-        check_only=check_only,
-        updated=exit_code == 0 and not check_only,
-    )
-    raise SystemExit(exit_code)
+    raise SystemExit(run_update(check_only=True, yes=False))
 
 
 @click.command(name="version")
