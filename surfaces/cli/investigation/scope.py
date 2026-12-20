@@ -46,6 +46,7 @@ class Policy(BaseModel):
     allowed_tools: list[str] | None = None
     max_reads: int = Field(default=16, ge=1, le=16)
     max_minutes: int = Field(default=1440, ge=1, le=1440)
+    max_correlation_seconds: int = Field(default=300, ge=0, le=3600)
 
 
 def load_policy() -> Policy:
@@ -74,6 +75,7 @@ class Options:
     preview: bool = False
     tools: tuple[str, ...] = ()
     confirm_reads: bool = False
+    correlate_within: int | None = None
 
 
 @dataclass(frozen=True)
@@ -85,12 +87,14 @@ class Scope:
     reads: int
     policy: Policy = field(repr=False)
     confirm_reads: bool
+    correlate_within: int
 
     def public(self) -> dict[str, Any]:
         return {
             "sources": sorted(self.names.values()),
             "tools": [tool.name for tool in self.tools],
             "max_reads": self.reads,
+            "correlate_within": self.correlate_within,
             "max_minutes": self.policy.max_minutes,
             "require_source": self.policy.require_source,
             "confirm_reads": self.confirm_reads,
@@ -138,6 +142,10 @@ def select_scope(resolved: Catalog, end: datetime, minutes: int, options: Option
         raise ScopeError(
             "Choose at least one --source. Use --list-sources to see permitted sources."
         )
+    limit = policy.max_correlation_seconds
+    gap = limit if options.correlate_within is None else options.correlate_within
+    if type(gap) is not int or not 0 <= gap <= limit:
+        raise ScopeError(f"Use --correlate-within between 0 and {limit} seconds.")
     reads = policy.max_reads if options.max_reads is None else options.max_reads
     if (
         type(reads) is not int
@@ -202,4 +210,5 @@ def select_scope(resolved: Catalog, end: datetime, minutes: int, options: Option
         reads,
         policy,
         options.confirm_reads or policy.confirm_reads,
+        gap,
     )

@@ -48,6 +48,7 @@ allowed_sources = ["kubernetes", "victoriametrics"]
 allowed_tools = ["kubernetes_list_pods", "kubernetes_get_events", "victoriametrics_query_range"]
 max_reads = 8
 max_minutes = 60
+max_correlation_seconds = 120
 ```
 
 All settings are optional. Defaults are enabled, no required selection or confirmation, all configured diagnostic sources and reviewed tools, 16 attempts and 1440 minutes maximum. If you set `max_minutes` below 30, supply a compliant `--minutes` explicitly. Empty allowlists authorize nothing. Set `enabled = false` to disable investigations. Invalid files stop the command. Flags can only narrow the file's permissions.
@@ -146,6 +147,17 @@ With `--json`, inspect `status`, `assessment` and `evidence`. Exit code 0 means 
 The model receives your question and selected diagnostic data. Secret filtering and configured guardrails reduce exposure, but free-form log lines can contain sensitive information. Use a trusted model and review reports before sharing. To save a report, redirect JSON output to a protected location outside the repository.
 
 ### Check the incident timeline
+
+Use `--correlate-within` to narrow the maximum time between linked observations. For example, compare alerts and metrics that share identifiers within 60 seconds during a 45-minute investigation.
+
+```bash
+uv run --frozen opensre investigate --list-sources --correlate-within 60
+uv run --frozen opensre --json investigate --source alertmanager --source victoriametrics --minutes 45 --correlate-within 60 "Check the checkout latency spike"
+```
+
+The optional `max_correlation_seconds` in `investigation.toml` accepts whole seconds from 0 through 3600. It sets the default and ceiling for `--correlate-within`. Without a policy setting both are 300 seconds. Set either value to 0 to disable automatic matching. This keeps the event chronology. The model can still interpret evidence from every permitted read. Restrict `--source` to control which data it can see.
+
+Terminal output includes the first 12 retained events and up to six links. Use `--json` for the full retained timeline. Automatic links require no extra reads and never establish a probable cause by themselves.
 
 In `--json` output, `timeline.events` lists observed events in UTC. Each event has an ID such as `T2`, a source and a reference such as `E1` into `evidence`. IDs follow ingestion order, so read `at_utc` for chronology. The separate `assessment.timeline` contains the model's interpretation.
 

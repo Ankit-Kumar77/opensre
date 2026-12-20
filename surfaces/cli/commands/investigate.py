@@ -48,6 +48,11 @@ from infrastructure.process.runtime_flags import is_json_output
     help="Preview permitted source names and tools without a model or diagnostic reads.",
 )
 @click.option(
+    "--correlate-within",
+    type=click.IntRange(0, 3600),
+    help="Maximum gap for automatic cross-source links in seconds. Defaults to the policy limit (300 unless configured). Use 0 for events only.",
+)
+@click.option(
     "--minutes",
     type=click.IntRange(1, 1440),
     default=30,
@@ -57,6 +62,7 @@ from infrastructure.process.runtime_flags import is_json_output
 def investigate_command(
     incident: str | None,
     minutes: int,
+    correlate_within: int | None,
     sources: tuple[str, ...],
     excluded: tuple[str, ...],
     max_reads: int | None,
@@ -85,6 +91,7 @@ def investigate_command(
                 sources=sources,
                 exclude=excluded,
                 max_reads=max_reads,
+                correlate_within=correlate_within,
                 preview=list_sources,
                 tools=tools,
                 confirm_reads=confirm_reads,

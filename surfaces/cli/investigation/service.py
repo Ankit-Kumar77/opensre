@@ -83,11 +83,12 @@ def investigate(
             "status": "preview",
             "sources": scope.inventory,
             "max_reads": scope.reads,
+            "correlate_within": scope.correlate_within,
             "max_minutes": scope.policy.max_minutes,
             "require_source": scope.policy.require_source,
             "confirm_reads": scope.confirm_reads,
         }
-    timeline = IncidentTimeline(end - timedelta(minutes=minutes), end)
+    timeline = IncidentTimeline(end - timedelta(minutes=minutes), end, scope.correlate_within)
     start = timeline.start.isoformat()
     if scope.confirm_reads and confirm is None:
         raise ScopeError("Read confirmation requires an interactive terminal without --json.")

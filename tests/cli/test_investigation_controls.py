@@ -329,3 +329,33 @@ def test_disabled_policy_prevents_resolution(
     )
     result = CliRunner().invoke(investigate_command, ["--list-sources"])
     assert result.exit_code == 2 and "disabled" in result.output
+
+
+def test_matching_policy_bounds_preview_and_prevents_resolution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infrastructure.harness_providers import integration_resolution
+    from surfaces.cli.commands import investigate as command
+
+    runner = CliRunner()
+    monkeypatch.setattr(command, "is_json_output", lambda: False)
+    monkeypatch.setattr(integration_resolution, "resolve_integrations", _catalog)
+    policy = tmp_path / "investigation.toml"
+    policy.write_text("max_correlation_seconds=75")
+    preview = runner.invoke(investigate_command, ["--list-sources"])
+    assert preview.exit_code == 0 and "within 75s" in preview.output
+    disabled = runner.invoke(investigate_command, ["--list-sources", "--correlate-within", "0"])
+    assert disabled.exit_code == 0 and "Automatic links disabled" in disabled.output
+    monkeypatch.setattr(
+        integration_resolution, "resolve_integrations", lambda: pytest.fail("unexpected resolution")
+    )
+    for args in (["--list-sources"], ["incident"]):
+        denied = runner.invoke(investigate_command, [*args, "--correlate-within", "76"])
+        assert denied.exit_code == 2 and "between 0 and 75" in denied.output
+    policy.write_text("max_correlation_seconds=0")
+    with pytest.raises(ScopeError):
+        select_scope(_catalog(), datetime.now(UTC), 10, Options(correlate_within=1))
+    for invalid in ("true", "-1", "3601"):
+        policy.write_text(f"max_correlation_seconds={invalid}")
+        with pytest.raises(ScopeError):
+            select_scope(_catalog(), datetime.now(UTC), 10, Options())

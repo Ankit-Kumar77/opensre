@@ -80,9 +80,12 @@ def test_dense_evidence_stays_parseable_and_bounded() -> None:
     assert 0 < len(signals(payload)) == len(json.loads(payload)["logs"]) < 100
 
 
-@pytest.mark.parametrize("allow_alert", [True, False])
+@pytest.mark.parametrize(
+    ("allow_alert", "gap", "match"),
+    [(True, 60, True), (False, 60, False), (True, 0, False), (True, 59, False)],
+)
 def test_approved_reads_only_feed_links_to_review(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, allow_alert: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, allow_alert: bool, gap: int, match: bool
 ) -> None:
     monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
     monkeypatch.setattr(service, "agent_llm_is_cli_backed", lambda: False)
@@ -133,7 +136,7 @@ def test_approved_reads_only_feed_links_to_review(
                         ToolCall("b", "victoriametrics_query_range", {"query": "latency"}),
                     ],
                 )
-            assert ("related" in str(messages)) == allow_alert and "private" not in str(messages)
+            assert ("related" in str(messages)) == match and "private" not in str(messages)
             return AgentLLMResponse(json.dumps({"summary": "Signal [E1]", "hypotheses": []}))
 
     monkeypatch.setattr(service, "default_llm_factory", Model)
@@ -147,19 +150,22 @@ def test_approved_reads_only_feed_links_to_review(
         "Check latency",
         30,
         resolved,
-        options=scope.Options(confirm_reads=True),
+        options=scope.Options(confirm_reads=True, correlate_within=gap),
         confirm=lambda source, *_: allow_alert or source != "alertmanager",
     )
     assert report["status"] == "reported", report
     assert report["reads_used"] == 2 and "private" not in str(report)
     assert report["assessment"]["probable_cause"] == "Insufficient cited evidence."
     timeline = report["timeline"]
+    assert timeline["within_seconds"] == report["scope"]["correlate_within"] == gap
+    assert bool(timeline["links"]) == match
     if allow_alert:
         assert calls == ["alertmanager", "victoriametrics"]
         assert [event["evidence"] for event in timeline["events"]] == ["E2", "E1"]
+    else:
+        assert calls == ["victoriametrics"]
+        assert len(timeline["events"]) == 1
+    if match:
         assert len(timeline["links"]) == 1
         link = timeline["links"][0]
         assert link["match"] == "service" and link["gap_seconds"] == 60
-    else:
-        assert calls == ["victoriametrics"]
-        assert len(timeline["events"]) == 1 and not timeline["links"]

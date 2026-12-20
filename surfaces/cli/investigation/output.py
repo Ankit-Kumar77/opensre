@@ -1,5 +1,7 @@
 """Plain terminal output for the investigation command."""
 
+import shutil
+import textwrap
 from typing import Any
 
 import click
@@ -16,10 +18,56 @@ def confirm_read(source: str, tool: str, arguments: str) -> bool:
         raise KeyboardInterrupt from exc
 
 
+def _matching(seconds: int) -> str:
+    return f"Cross-source links within {seconds}s" if seconds else "Automatic links disabled"
+
+
+def _timeline(data: dict[str, Any]) -> None:
+    """Keep the terminal view compact while retaining event and evidence references."""
+    width = max(32, shutil.get_terminal_size().columns)
+
+    def line(text: str) -> None:
+        click.echo(textwrap.fill(text, width=width, subsequent_indent="  ", break_on_hyphens=False))
+
+    events = data["events"]
+    links = data["links"]
+    click.echo()
+    line("Observed events (UTC)")
+    if not events:
+        line("No event times in the requested window.")
+    for row in events[:12]:
+        at = row["at_utc"].removesuffix("+00:00").replace("T", " ")
+        context = " / ".join(
+            row[k] for k in ("detail", "cluster", "namespace", "pod", "service") if row.get(k)
+        )
+        line(
+            f"{at} [{row['id']}] [{row['evidence']}] {row['source']} / {row['kind'].replace('_', ' ')}"
+            + (f" / {context}" if context else "")
+        )
+    if data["outside_window"] or data["omitted"]:
+        line(f"Outside window / {data['outside_window']}   Omitted by sampling / {data['omitted']}")
+    line(_matching(data["within_seconds"]))
+    if links:
+        line("Check these associations before drawing conclusions.")
+        for link in links[:6]:
+            refs = " -> ".join(
+                f"[{event}] [{ref}]"
+                for event, ref in zip(link["events"], link["evidence"], strict=True)
+            )
+            line(f"{refs} / {link['match']} {link['value']} / {link['gap_seconds']}s apart")
+    elif data["within_seconds"]:
+        line("No matching pairs.")
+    if len(events) > 12 or len(links) > 6:
+        line(
+            f"Showing {min(12, len(events))}/{len(events)} events and {min(6, len(links))}/{len(links)} links. Use --json for all retained entries."
+        )
+
+
 def render_report(report: dict[str, Any], minutes: int) -> None:
     if report["status"] == "preview":
         click.echo("Permitted diagnostic sources (configuration only)")
         click.echo(f"Limits / {report['max_reads']} reads / {report['max_minutes']} minutes")
+        click.echo(_matching(report["correlate_within"]))
         if report["require_source"]:
             click.echo("Explicit --source required.")
         if report["confirm_reads"]:
@@ -40,7 +88,12 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
     if report.get("message"):
         click.echo(report["message"])
     for section, body in report["assessment"].items():
-        click.echo(f"\n{section.replace('_', ' ').title()}\n{body}")
+        heading = (
+            "Timeline assessment" if section == "timeline" else section.replace("_", " ").title()
+        )
+        click.echo(f"\n{heading}\n{body}")
+    if report.get("timeline") and report["evidence"]:
+        _timeline(report["timeline"])
     if report.get("hypotheses"):
         click.echo("\nHypothesis checks")
     for row in report.get("hypotheses", []):
@@ -53,7 +106,8 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
     if report["evidence"]:
         click.echo("\nEvidence collected (UTC)")
     for row in report["evidence"]:
+        timing = row.get("timing", "").replace("_", " ")
         counts = ", ".join(f"{k} {v}" for k, v in row["counts"].items())
         click.echo(
-            f"[{row['id']}] {row['collected_utc']}  {row['source']}  {row['tool']}  {row['status']}  {counts}".rstrip()
+            f"[{row['id']}] {row['collected_utc']}  {row['source']}  {row['tool']}  {row['status']}  {counts}  {timing}".rstrip()
         )
