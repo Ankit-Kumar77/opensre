@@ -18,9 +18,51 @@ uv run --frozen opensre investigate --minutes 45 "Why are checkout pods restarti
 uv run --frozen opensre --json investigate "What could explain the rise in checkout latency?"
 ```
 
-The incident description is required. The optional `--minutes` lookback defaults to 30 and accepts 1 through 1440. The requested UTC window ends when the investigation starts. Relative queries may end slightly later as tools run. Some sources expose only their current state or recent observations.
+The incident description is required except for source preview. The optional `--minutes` lookback defaults to 30 and accepts 1 through 1440. The requested UTC window ends when the investigation starts. Relative queries may end slightly later as tools run. Some sources expose only their current state or recent observations.
+
+## Control the investigation
+
+Preview the configured sources and permitted diagnostic tools before a run. This reads local configuration. It does not call the model or issue diagnostic queries. Verify connectivity separately with `integrations verify`. A source in the preview may still be unreachable.
+
+```bash
+uv run --frozen opensre investigate --list-sources
+uv run --frozen opensre investigate --source kubernetes --source victoriametrics --max-reads 8 "Investigate checkout restarts over the last 30 minutes"
+uv run --frozen opensre investigate --source kubernetes --tool kubernetes_list_pods --tool kubernetes_get_events --confirm-reads "Why are checkout pods pending?"
+uv run --frozen opensre --json investigate --exclude-source github "What changed during the latency spike?"
+```
+
+- With no restrictions, the model chooses among the configured diagnostic sources. Repeat `--source` or `--tool` to select a smaller set. Repeat `--exclude-source` to omit sources. Requested sources and tools must be permitted and available together. A denied or unknown selection never falls back to all connectors.
+- Copy the exact selector from `--list-sources`. If multiple instances remain for a service, choose one with `--source service:instance`. For example, `--source kubernetes:prod` selects only the named instance. `--exclude-source kubernetes` removes all its instances. Use `opensearch` for Elasticsearch.
+- `--max-reads` limits tool attempts from 1 to 16. Failed and denied attempts count. A tool may make more than one backend request. `--minutes` is the requested lookback, not a server-side restriction on query history.
+- `--confirm-reads` prompts for each diagnostic call, showing its source, tool and filtered model arguments. Press Enter to deny. Confirmation requires a terminal and cannot be combined with JSON reporting. It does not approve the incident text sent to the model. Keep secrets out of that text.
+
+### Set operator defaults
+
+An operator can place an optional `investigation.toml` in the custom home (`$OPENSRE_HOME` or `~/.opensre-custom`). The following example requires the engineer to name a source, restricts tools to pod and event metadata plus historical metrics, and limits each run. Replace the example source names with the exact selectors from your preview.
+
+```toml
+enabled = true
+require_source = true
+confirm_reads = false
+allowed_sources = ["kubernetes", "victoriametrics"]
+allowed_tools = ["kubernetes_list_pods", "kubernetes_get_events", "victoriametrics_query_range"]
+max_reads = 8
+max_minutes = 60
+```
+
+All settings are optional. Defaults are enabled, no required selection or confirmation, all configured diagnostic sources and reviewed tools, 16 attempts and 1440 minutes maximum. If you set `max_minutes` below 30, supply a compliant `--minutes` explicitly. Empty allowlists authorize nothing. Set `enabled = false` to disable investigations. Invalid files stop the command. Flags can only narrow the file's permissions.
+
+For shared deployments, protect the file and connector settings from edits, pin the process home and environment, and give the process read-only credentials for the intended environment. Anyone who controls the executable or its environment can change local policy. These controls apply only to `investigate`. General chat, `ask`, setup, verification and other commands have separate permissions. Keep the investigation process isolated from unrelated credentials and use a trusted model.
 
 ## Choose data sources
+
+| Incident | Start with | Check against |
+| --- | --- | --- |
+| Pod restarts or pending workloads | Kubernetes | VictoriaMetrics, deployment history |
+| Latency or elevated errors | Grafana or VictoriaMetrics | Tempo traces and OpenSearch logs |
+| Database saturation | The affected database connector | Workload metrics and recent changes |
+| Failed rollout | Argo CD or Helm | Kubernetes events and Jenkins builds |
+| Missing telemetry | OpenTelemetry Collector | Backend ingestion metrics and Alertmanager |
 
 The model selects relevant reads from your configured integrations. Each run permits up to 16 sequential tool calls across up to 10 model iterations. The investigation command excludes arbitrary shell execution, project management, arbitrary Kubernetes resource reads, SQL statements and remediation actions. Ordinary `ask` and shell sessions have separate permissions.
 
@@ -79,7 +121,19 @@ Ask for a focused snapshot to find relevant data in large exporters. The filters
 
 The four metrics readers reject redirects, compressed responses and responses over 8 MiB. They use direct connections with a five-second per-operation timeout and check elapsed time while reading. If verification fails, check the base path, TLS trust, access policy, response size and metric names.
 
+## How the agent checks possible causes
+
+The model chooses relevant tools and proposes up to three candidate causes. Each proposal needs an evidence basis, an observable prediction and a permitted tool to test it. Within the same run, the agent is asked to check those predictions and seek counterevidence. Both stages share a single read and iteration budget.
+
+- **Supported** requires an observed basis from a different tool and a fresh, observed read from the proposed test tool. Repeating an identical observed request or citing only partial evidence cannot establish support.
+- **Challenged** means the model cited contrary observations. **Conflicting** means it cited evidence on both sides.
+- **Unverified** means the check was missing, incomplete or invalid. A single tool can still provide useful observations.
+
+A probable cause and cause-specific remediation are withheld unless exactly one candidate is supported. Evidence IDs, tool choices and timing are checked by the CLI. The model interprets the observations. Two tools can share the same backend, and a supported hypothesis can still be wrong. Confirm the diagnosis before acting. No remediation is run.
+
 ## Review the report
+
+In JSON, inspect `scope`, `sources_used`, `reads_used`, `denied_reads` and `hypotheses` alongside the findings. A source in the evidence list may have returned an error. Invalid scope exits with code 2.
 
 The command prints the summary, timeline, impact, probable cause, alternatives, uncertainty, advisory remediation and verification steps. Check each citation against the evidence list before acting. The list records the source, tool, UTC collection time, result status and counts. Collection times can differ from event timestamps. Counts refer to returned items or fields, not the total number of affected resources.
 

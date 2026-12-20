@@ -162,20 +162,36 @@ def _restrict(
     return replace(tool, input_schema=schema, extract_params=extract, parallel_safe=False)
 
 
+def connector(tool: RegisteredTool) -> str:
+    """Use the owning integration, not a provider-specific telemetry label."""
+    vendor = tool.origin_module.split(".")[1]
+    return "opensearch" if vendor == "elasticsearch" else vendor
+
+
 def diagnostic_tools(
-    resolved: dict[str, Any], end: datetime, minutes: int
+    resolved: dict[str, Any],
+    end: datetime,
+    minutes: int,
+    *,
+    allowed_tools: frozenset[str] | None = None,
 ) -> tuple[RegisteredTool, ...]:
     sources = availability_view(resolved)
     reviewed = []
     for name, policy in DIAGNOSTICS.items():
+        if allowed_tools is not None and name not in allowed_tools:
+            continue
         tool = get_registered_tool(name)
         if (
             tool is None
             or tool.requires_approval
             or tool.side_effect_level not in {None, SideEffectLevel.READ_ONLY}
             or not tool.origin_module.startswith("integrations.")
-            or not tool.is_available(sources)
         ):
+            continue
+        owner = connector(tool)
+        if owner not in sources and not (owner == "grafana" and "grafana_local" in sources):
+            continue
+        if not tool.is_available(sources):
             continue
         reviewed.append(_restrict(tool, policy, end, minutes))
     return tuple(reviewed)

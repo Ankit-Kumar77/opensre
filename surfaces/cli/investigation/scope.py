@@ -1,0 +1,205 @@
+"""Select one configuration per connector before constructing any agent."""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from config.constants.paths import opensre_home
+from core.tool import RegisteredTool
+from surfaces.cli.investigation.tools import DIAGNOSTICS, diagnostic_tools
+
+Catalog = dict[str, Any] | Callable[[], dict[str, Any]]
+
+
+class ScopeError(ValueError):
+    """A safe operator-facing message about invalid or denied scope."""
+
+
+def _selector(value: str) -> str:
+    name, sep, instance = value.strip().lower().partition(":")
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or (
+        sep and not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,127}", instance)
+    ):
+        raise ScopeError("Use a service name or service:instance from --list-sources.")
+    if name == "elasticsearch":
+        name = "opensearch"
+    if name == "grafana_local":
+        name = "grafana"
+    return name + sep + instance
+
+
+class Policy(BaseModel):
+    """Local investigation ceiling. Empty allowlists grant no access."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    enabled: bool = True
+    require_source: bool = False
+    confirm_reads: bool = False
+    allowed_sources: list[str] | None = None
+    allowed_tools: list[str] | None = None
+    max_reads: int = Field(default=16, ge=1, le=16)
+    max_minutes: int = Field(default=1440, ge=1, le=1440)
+
+
+def load_policy() -> Policy:
+    path = opensre_home() / "investigation.toml"
+    try:
+        with path.open("rb") as handle:
+            policy = Policy.model_validate(tomllib.load(handle))
+    except FileNotFoundError:
+        if not path.is_symlink():
+            return Policy()
+        raise ScopeError("Investigation policy is inaccessible.") from None
+    except (OSError, ValueError) as exc:
+        raise ScopeError(
+            "Invalid or unreadable investigation.toml. Check its keys, types and limits."
+        ) from exc
+    if policy.allowed_tools is not None and set(policy.allowed_tools) - DIAGNOSTICS.keys():
+        raise ScopeError("Unknown diagnostic tool in investigation.toml.")
+    return policy
+
+
+@dataclass(frozen=True)
+class Options:
+    sources: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+    max_reads: int | None = None
+    preview: bool = False
+    tools: tuple[str, ...] = ()
+    confirm_reads: bool = False
+
+
+@dataclass(frozen=True)
+class Scope:
+    configs: dict[str, Any] = field(repr=False)
+    tools: tuple[RegisteredTool, ...] = field(repr=False)
+    names: dict[str, str]
+    inventory: dict[str, list[str]]
+    reads: int
+    policy: Policy = field(repr=False)
+    confirm_reads: bool
+
+    def public(self) -> dict[str, Any]:
+        return {
+            "sources": sorted(self.names.values()),
+            "tools": [tool.name for tool in self.tools],
+            "max_reads": self.reads,
+            "max_minutes": self.policy.max_minutes,
+            "require_source": self.policy.require_source,
+            "confirm_reads": self.confirm_reads,
+        }
+
+
+def _candidates(resolved: dict[str, Any]) -> dict[str, tuple[str, Any]]:
+    """Omit credential buckets, unrelated metadata and alternate instances."""
+    candidates: dict[str, tuple[str, Any]] = {}
+    for key, config in resolved.items():
+        if key.startswith("_") or not config:
+            continue
+        service = "grafana" if key == "grafana_local" else key
+        if service in candidates or key == "grafana_local" and resolved.get("grafana"):
+            continue
+        instances = resolved.get(f"_all_{service}_instances")
+        if instances is None:
+            candidates[service] = (service, config)
+            continue
+        if not isinstance(instances, list):
+            raise ScopeError("Invalid instance catalog. Check integration configuration.")
+        for item in instances:
+            if (
+                not isinstance(item, dict)
+                or not item.get("config")
+                or not isinstance(item.get("name"), str)
+            ):
+                raise ScopeError("Invalid named integration. Check integration configuration.")
+            selector = _selector(f"{service}:{item['name']}")
+            if selector in candidates:
+                raise ScopeError(
+                    "Duplicate integration instance name. Assign distinct names before investigating."
+                )
+            candidates[selector] = (service, item["config"])
+    return candidates
+
+
+def select_scope(resolved: Catalog, end: datetime, minutes: int, options: Options) -> Scope:
+    policy = load_policy()
+    if not policy.enabled:
+        raise ScopeError("Investigations disabled by investigation.toml.")
+    requested = {_selector(x) for x in options.sources}
+    blocked = {_selector(x) for x in options.exclude}
+    if policy.require_source and not requested and not options.preview:
+        raise ScopeError(
+            "Choose at least one --source. Use --list-sources to see permitted sources."
+        )
+    reads = policy.max_reads if options.max_reads is None else options.max_reads
+    if (
+        type(reads) is not int
+        or not 1 <= reads <= policy.max_reads
+        or (not options.preview and not 1 <= minutes <= policy.max_minutes)
+    ):
+        raise ScopeError(f"Use at most {policy.max_reads} reads and {policy.max_minutes} minutes.")
+    permitted = (
+        None if policy.allowed_sources is None else {_selector(x) for x in policy.allowed_sources}
+    )
+    allowed_tools = None if policy.allowed_tools is None else frozenset(policy.allowed_tools)
+    if options.tools:
+        chosen = frozenset(options.tools)
+        if not chosen <= DIAGNOSTICS.keys() or (
+            allowed_tools is not None and not chosen <= allowed_tools
+        ):
+            raise ScopeError("Requested tool unavailable or not permitted. Check --list-sources.")
+        allowed_tools = chosen
+    candidates = _candidates(resolved() if callable(resolved) else resolved)
+    available: dict[str, tuple[RegisteredTool, ...]] = {}
+    for selector, (service, config) in candidates.items():
+        if permitted is not None and selector not in permitted:
+            continue
+        if requested and selector not in requested:
+            continue
+        tools = diagnostic_tools({service: config}, end, minutes, allowed_tools=allowed_tools)
+        if tools:
+            available[selector] = tools
+    if requested - available.keys():
+        raise ScopeError(
+            "Requested source unavailable or not permitted. Check --list-sources and integrations verify."
+        )
+    if blocked - {*candidates, *(s for s, _ in candidates.values())}:
+        raise ScopeError("Unknown exclusion. Check --list-sources.")
+    names: dict[str, str] = {}
+    configs: dict[str, Any] = {}
+    inventory: dict[str, list[str]] = {}
+    selected: list[RegisteredTool] = []
+    for selector, tools_for_source in available.items():
+        service, config = candidates[selector]
+        if selector in blocked or service in blocked:
+            if selector in requested:
+                raise ScopeError("A source cannot be both included and excluded.")
+            continue
+        inventory[selector] = [t.name for t in tools_for_source]
+        if service in names:
+            if not options.preview or requested:
+                raise ScopeError(
+                    "Multiple instances available. Select one per service with --source service:instance."
+                )
+            continue
+        names[service] = selector
+        configs[service] = config
+        selected.extend(tools_for_source)
+    if set(options.tools) - {name for entries in inventory.values() for name in entries}:
+        raise ScopeError("Requested tool unavailable for selected sources. Check --list-sources.")
+    return Scope(
+        configs,
+        tuple(selected),
+        names,
+        inventory,
+        reads,
+        policy,
+        options.confirm_reads or policy.confirm_reads,
+    )

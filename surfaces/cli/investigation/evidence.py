@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -64,21 +65,44 @@ def _observations(policy: Diagnostic, raw: dict[str, Any]) -> tuple[dict[str, An
     return data, partial
 
 
+ConfirmRead = Callable[[str, str, str], bool]
+
+
 class EvidenceLedger:
     """Keep only observation metadata for the report, never credentials or raw queries."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        max_reads: int = 16,
+        sources: dict[str, str] | None = None,
+        confirm: ConfirmRead | None = None,
+    ) -> None:
+        self.sources = sources
+        self.confirm = confirm
+        self.denied: list[dict[str, str]] = []
+        self._seen: set[int] = set()
+        self.repeated: set[str] = set()
         self.records: list[dict[str, Any]] = []
-        self.remaining = 16
+        self.remaining = max_reads
 
     def before(self, request: ToolExecutionRequest) -> BeforeToolCallResult | None:
+        if self.sources is not None and request.tool_call.name not in self.sources:
+            return BeforeToolCallResult(blocked=True, reason="Tool outside investigation scope.")
         if self.remaining <= 0:
             return BeforeToolCallResult(
                 blocked=True, reason="Read budget exhausted. Finish the report."
             )
         self.remaining -= 1
-        if len(json.dumps(request.arguments)) > 4096:
+        arguments = json.dumps(request.arguments, sort_keys=True)
+        if len(arguments) > 4096:
             return BeforeToolCallResult(blocked=True, reason="Diagnostic arguments too long.")
+        name = request.tool_call.name
+        source = self.sources[name] if self.sources is not None else request.source
+        if self.confirm is not None and not self.confirm(source, name, clean(arguments)):
+            self.denied.append({"tool": name, "source": source})
+            return BeforeToolCallResult(
+                blocked=True, reason="Operator denied this read. Do not retry it."
+            )
         return None
 
     def after(
@@ -125,11 +149,17 @@ class EvidenceLedger:
         record: dict[str, Any] = {
             "counts": counts,
             "id": f"E{len(self.records) + 1}",
-            "source": request.source,
+            "source": self.sources[name] if self.sources is not None else request.source,
             "tool": name,
             "collected_utc": datetime.now(UTC).isoformat(),
             "status": state,
         }
+        # A replay of an observed request cannot serve as independent corroboration.
+        if state in {"observed", "partial"}:
+            signature = hash((name, json.dumps(request.arguments, sort_keys=True)))
+            if signature in self._seen:
+                self.repeated.add(record["id"])
+            self._seen.add(signature)
         self.records.append(record)
         content = json.dumps({"record": record, "observations": payload}, ensure_ascii=False)
         return ToolExecutionPatch(content=content, details=record, is_error=state == "unavailable")
