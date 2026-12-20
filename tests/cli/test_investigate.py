@@ -86,6 +86,8 @@ def test_read_loop_and_citations(monkeypatch: pytest.MonkeyPatch) -> None:
     assert [r["status"] for r in report["evidence"]] == ["observed", "unavailable", "empty"]
     assert report["status"] == "reported"
     assert report["assessment"]["summary"] == "Exporter up [E1]"
+    assert report["evidence"][0]["timing"] == "no_event_time"
+    assert not report["timeline"]["events"]
     assert "sensitive" not in str(report)
     for key in ("probable_cause", "timeline", "impact", "remediation"):
         assert report["assessment"][key] == "Insufficient cited evidence."

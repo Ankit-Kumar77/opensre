@@ -64,6 +64,7 @@ class TempoMixin:
                     {
                         "trace_id": trace_id,
                         "root_service": trace.get("rootServiceName", ""),
+                        "start_time_unix_nano": trace.get("startTimeUnixNano", ""),
                         "duration_ms": trace.get("durationMs", 0),
                         "span_count": trace.get("spanCount", 0),
                         "spans": span_details.get("spans", []),

@@ -101,6 +101,7 @@ DIAGNOSTICS = {
         columns={
             "spans": (
                 "name",
+                "start_time_unix_nano",
                 "span_id",
                 "parent_span_id",
                 "trace_id",

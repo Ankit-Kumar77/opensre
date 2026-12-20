@@ -88,6 +88,7 @@ class TestTempoMixin:
                 "traces": [
                     {
                         "traceID": "trace-123",
+                        "startTimeUnixNano": "1767225600123000000",
                         "rootServiceName": "auth-service",
                         "durationMs": 150,
                         "spanCount": 2,
@@ -135,6 +136,7 @@ class TestTempoMixin:
         # Assert enriched trace structure
         enriched_trace = result["traces"][0]
         assert enriched_trace["trace_id"] == "trace-123"
+        assert enriched_trace["start_time_unix_nano"] == "1767225600123000000"
         assert enriched_trace["root_service"] == "auth-service"
         assert enriched_trace["duration_ms"] == 150
         assert enriched_trace["span_count"] == 2

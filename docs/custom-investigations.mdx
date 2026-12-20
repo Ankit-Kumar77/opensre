@@ -144,3 +144,12 @@ The command prints the summary, timeline, impact, probable cause, alternatives, 
 With `--json`, inspect `status`, `assessment` and `evidence`. Exit code 0 means a cited summary was returned, 1 indicates an execution or configuration error, and 2 indicates an inconclusive investigation or invalid arguments. A cited summary can still leave the cause unknown.
 
 The model receives your question and selected diagnostic data. Secret filtering and configured guardrails reduce exposure, but free-form log lines can contain sensitive information. Use a trusted model and review reports before sharing. To save a report, redirect JSON output to a protected location outside the repository.
+
+### Check the incident timeline
+
+In `--json` output, `timeline.events` lists observed events in UTC. Each event has an ID such as `T2`, a source and a reference such as `E1` into `evidence`. IDs follow ingestion order, so read `at_utc` for chronology. The separate `assessment.timeline` contains the model's interpretation.
+
+- Check `timeline.links` for pairs of events from different sources. Each pair names the shared identifier, both event and evidence IDs, and the absolute gap in seconds. For each pair of reads the strongest available match wins, then the smallest gap. The priority is trace ID, full commit revision, pod within a namespace, then service. Conflicting explicit clusters, namespaces, revisions or trace IDs prevent a match.
+- Verify environment and service ownership. A missing cluster label can let identical names from different environments match. A nearby alert and metric sample can be related even when the sample is normal. A commit alone cannot establish a rollout. Use these links to choose a follow-up check.
+- Reads marked `no_event_time` have no usable structured timestamp, for example a database snapshot or plain log lines. Check their collection time separately. Repeated requests do not add events. Denied, unavailable and empty reads supply no events.
+- The timeline uses only the bounded, filtered observations visible to the model. Duplicate events within a read collapse. `outside_window` counts distinct events outside the requested period. For a dense read the report retains up to 20 evenly spaced entries including the earliest and latest. `omitted` counts events removed by this sampling step. Partial source data, missing timestamps and sampling can hide matches.

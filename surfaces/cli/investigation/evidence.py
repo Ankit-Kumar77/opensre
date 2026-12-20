@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from core.domain.correlation.incident_timeline import IncidentTimeline
 from core.tool import (
     BeforeToolCallResult,
     ToolExecutionPatch,
@@ -17,6 +18,7 @@ from core.tool import (
 from infrastructure.observability.trace.redaction import redact_sensitive
 from infrastructure.safety.guardrails import get_guardrail_evaluator
 from infrastructure.safety.terminal_output import strip_terminal_controls
+from surfaces.cli.investigation.signals import signals
 from surfaces.cli.investigation.tools import DIAGNOSTICS, Diagnostic
 
 _SECRET = re.compile(
@@ -65,6 +67,22 @@ def _observations(policy: Diagnostic, raw: dict[str, Any]) -> tuple[dict[str, An
     return data, partial
 
 
+def _payload(data: dict[str, Any]) -> tuple[str, bool]:
+    """Keep complete rows for correlation when a result exceeds the text budget."""
+    safe = redact_sensitive(data)
+    shortened = False
+    while True:
+        payload = clean(json.dumps(safe, default=str, ensure_ascii=False))
+        if len(payload) <= 12000:
+            return payload, shortened
+        rows = [value for value in safe.values() if isinstance(value, list) and len(value) > 1]
+        if not rows:
+            return payload[:12000], True
+        for values in rows:
+            del values[(len(values) + 1) // 2 :]
+        shortened = True
+
+
 ConfirmRead = Callable[[str, str, str], bool]
 
 
@@ -76,7 +94,9 @@ class EvidenceLedger:
         max_reads: int = 16,
         sources: dict[str, str] | None = None,
         confirm: ConfirmRead | None = None,
+        timeline: IncidentTimeline | None = None,
     ) -> None:
+        self.timeline = timeline
         self.sources = sources
         self.confirm = confirm
         self.denied: list[dict[str, str]] = []
@@ -138,13 +158,12 @@ class EvidenceLedger:
                 for key in ("snapshot_utc", "start", "end", "step", *policy.context):
                     if key in raw:
                         data[key] = raw[key]
-                payload = clean(json.dumps(redact_sensitive(data), default=str, ensure_ascii=False))
+                payload, shortened = _payload(data)
                 partial = (
                     capped
                     or any(raw.get(k) for k in ("truncated", "partial", "truncation_note"))
-                    or len(payload) > 12000
+                    or shortened
                 )
-                payload = payload[:12000]
                 state = "partial" if partial else "observed"
         record: dict[str, Any] = {
             "counts": counts,
@@ -160,6 +179,24 @@ class EvidenceLedger:
             if signature in self._seen:
                 self.repeated.add(record["id"])
             self._seen.add(signature)
+        message: dict[str, Any] = {"record": record, "observations": payload}
+        if self.timeline is not None and state in {"observed", "partial"}:
+            if record["id"] in self.repeated:
+                record["timing"] = "repeat"
+            else:
+                observed = signals(payload)
+                before = len(self.timeline.events)
+                links = self.timeline.add(record["id"], record["source"], observed)
+                record["event_count"] = len(self.timeline.events) - before
+                record["timing"] = (
+                    "event"
+                    if record["event_count"]
+                    else "outside_window"
+                    if observed
+                    else "no_event_time"
+                )
+                if links:
+                    message["related"] = links[:3]
         self.records.append(record)
-        content = json.dumps({"record": record, "observations": payload}, ensure_ascii=False)
+        content = json.dumps(message, ensure_ascii=False)
         return ToolExecutionPatch(content=content, details=record, is_error=state == "unavailable")

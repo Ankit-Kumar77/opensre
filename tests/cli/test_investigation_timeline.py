@@ -1,0 +1,165 @@
+"""Offline integration coverage for event time, scope and evidence links."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from core.llm.types import AgentLLMResponse, ToolCall
+from integrations.alertmanager.client import AlertmanagerClient
+from integrations.victoriametrics.client import VictoriaMetricsClient
+from surfaces.cli.investigation import scope, service
+from surfaces.cli.investigation.evidence import _payload
+from surfaces.cli.investigation.signals import signals
+from tests.cli.test_investigate import ScriptedModel
+
+
+def test_structured_events_exclude_free_text_and_snapshot_times() -> None:
+    at = "2026-01-01T00:00:00Z"
+    trace = "ABCDEF0123456789"
+    revision = "d" * 40
+    data = {
+        "snapshot_utc": at,
+        "samples": [{"metric": "aerospike_node_up", "value": 1}],
+        "logs": [
+            {"timestamp": at, "message": "private", "service": {"name": "api"}, "trace.id": trace},
+            {"timestamp": "invalid", "service": "api"},
+        ],
+        "traces": [{"start_time_unix_nano": "1767225600000000000", "trace_id": trace.lower()}],
+        "events": [
+            {
+                "first_timestamp": at,
+                "involved_object": {"kind": "Pod", "name": "app-1", "namespace": "live"},
+            }
+        ],
+        "pods": [
+            {
+                "name": "app-1",
+                "namespace": "live",
+                "containers": [
+                    {"previous_termination": {"reason": "OOMKilled", "finished_at": at}}
+                ],
+            }
+        ],
+        "commits": [{"sha": revision, "committer_date": at}],
+        "recent_history": [{"deployedAt": at, "revision": revision}],
+        "history": [{"updated": "2026-01-01 00:00:00 +0000 UTC", "revision": 1}],
+        "metrics": [
+            {
+                "metric": {"__name__": "latency", "service": "private/path"},
+                "value": [1767225600, "10"],
+            }
+        ],
+        "lines": ["2026-01-01T00:00:00Z private"],
+    }
+    result = signals(json.dumps(data))
+    events = {row.kind: row for row in result}
+    assert len(result) == len(events) == 8
+    assert events["log"].trace_id == events["trace_start"].trace_id == trace.lower()
+    assert events["kubernetes_event"].pod == events["container_exit"].pod == "app-1"
+    assert events["deployment"].revision == events["commit"].revision == revision
+    assert events["release_updated"].revision == ""
+    assert "private" not in repr(result)
+    assert not signals("[redacted]")
+
+
+def test_dense_evidence_stays_parseable_and_bounded() -> None:
+    payload, shortened = _payload(
+        {
+            "logs": [
+                {"timestamp": 1767225600 + i, "message": "x" * 250, "token": "private"}
+                for i in range(100)
+            ]
+        }
+    )
+    assert shortened and len(payload) <= 12000 and "private" not in payload
+    assert 0 < len(signals(payload)) == len(json.loads(payload)["logs"]) < 100
+
+
+@pytest.mark.parametrize("allow_alert", [True, False])
+def test_approved_reads_only_feed_links_to_review(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, allow_alert: bool
+) -> None:
+    monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
+    monkeypatch.setattr(service, "agent_llm_is_cli_backed", lambda: False)
+    now = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=5)
+    calls = []
+
+    def alerts(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append("alertmanager")
+        return {
+            "success": True,
+            "alerts": [
+                {
+                    "starts_at": now.isoformat(),
+                    "labels": {"service": "checkout", "alertname": "Slow", "token": "private"},
+                }
+            ],
+        }
+
+    def samples(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append("victoriametrics")
+        return {
+            "available": True,
+            "samples": [
+                {
+                    "unix_seconds": int(now.timestamp()) - 60,
+                    "metric": "latency",
+                    "value": 1.5,
+                    "labels": {"service": "checkout"},
+                }
+            ],
+        }
+
+    class Model(ScriptedModel):
+        def invoke(
+            self,
+            messages: list[dict[str, Any]],
+            *,
+            system: str | None = None,
+            tools: list[dict[str, Any]] | None = None,
+        ) -> AgentLLMResponse:
+            assert system and tools
+            self.turns += 1
+            if self.turns == 1:
+                return AgentLLMResponse(
+                    "",
+                    tool_calls=[
+                        ToolCall("a", "alertmanager_alerts", {}),
+                        ToolCall("b", "victoriametrics_query_range", {"query": "latency"}),
+                    ],
+                )
+            assert ("related" in str(messages)) == allow_alert and "private" not in str(messages)
+            return AgentLLMResponse(json.dumps({"summary": "Signal [E1]", "hypotheses": []}))
+
+    monkeypatch.setattr(service, "default_llm_factory", Model)
+    monkeypatch.setattr(AlertmanagerClient, "list_alerts", alerts)
+    monkeypatch.setattr(VictoriaMetricsClient, "read", samples)
+    resolved = {
+        name: {"base_url": f"https://{name}.invalid"}
+        for name in ("victoriametrics", "alertmanager")
+    }
+    report = service.investigate(
+        "Check latency",
+        30,
+        resolved,
+        options=scope.Options(confirm_reads=True),
+        confirm=lambda source, *_: allow_alert or source != "alertmanager",
+    )
+    assert report["status"] == "reported", report
+    assert report["reads_used"] == 2 and "private" not in str(report)
+    assert report["assessment"]["probable_cause"] == "Insufficient cited evidence."
+    timeline = report["timeline"]
+    if allow_alert:
+        assert calls == ["alertmanager", "victoriametrics"]
+        assert [event["evidence"] for event in timeline["events"]] == ["E2", "E1"]
+        assert len(timeline["links"]) == 1
+        link = timeline["links"][0]
+        assert link["match"] == "service" and link["gap_seconds"] == 60
+    else:
+        assert calls == ["victoriametrics"]
+        assert len(timeline["events"]) == 1 and not timeline["links"]

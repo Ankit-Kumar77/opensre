@@ -59,6 +59,7 @@ def test_parse_otlp_trace_flattens_spans_with_service_name() -> None:
     assert span["service_name"] == "checkout"
     assert span["span_id"] == "span-1"
     assert span["parent_span_id"] == "span-0"
+    assert span["start_time_unix_nano"] == "1000000000"
     assert span["duration_ms"] == 150.0
     assert span["status_code"] == 2
     assert span["status_message"] == "boom"

@@ -82,6 +82,7 @@ def parse_otlp_trace(trace_data: dict[str, Any]) -> list[dict[str, Any]]:
                         "span_id": span.get("spanId", ""),
                         "parent_span_id": span.get("parentSpanId", ""),
                         "trace_id": span.get("traceId", ""),
+                        "start_time_unix_nano": span.get("startTimeUnixNano", ""),
                         "kind": span.get("kind", ""),
                         "service_name": service_name,
                         "duration_ms": _duration_ms(
