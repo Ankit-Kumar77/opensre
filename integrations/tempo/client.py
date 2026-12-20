@@ -136,11 +136,16 @@ class TempoClient:
                 "tempo", "trace_id is required for get_trace.", action="get_trace", spans=[]
             )
 
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", trace_id):
+            return tool_unavailable("tempo", "Invalid trace ID.", action="get_trace", spans=[])
         payload, error = self._get(f"/api/traces/{trace_id}")
         if error:
             return tool_unavailable("tempo", error, action="get_trace", trace_id=trace_id, spans=[])
 
-        spans = parse_otlp_trace(payload or {})
+        trace = payload or {}
+        if "batches" not in trace and "resourceSpans" in trace:
+            trace = {"batches": trace["resourceSpans"]}
+        spans = parse_otlp_trace(trace)
         return {
             "source": "tempo",
             "action": "get_trace",

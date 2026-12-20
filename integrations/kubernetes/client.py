@@ -115,6 +115,17 @@ def _redact_env_values(resource_dict: dict[str, Any]) -> None:
         _strip_env(template_spec)
 
 
+def _previous_termination(container: Any) -> dict[str, Any] | None:
+    previous = getattr(getattr(container, "last_state", None), "terminated", None)
+    if previous is None:
+        return None
+    return {
+        "reason": previous.reason,
+        "exit_code": previous.exit_code,
+        "finished_at": previous.finished_at.isoformat() if previous.finished_at else None,
+    }
+
+
 class KubernetesClient:
     """Kubernetes API client built from a kubeconfig file path or inline YAML."""
 
@@ -236,7 +247,15 @@ class KubernetesClient:
                 meta = pod.metadata
                 status = pod.status
                 containers = [
-                    {"name": c.name, "ready": c.ready, "restart_count": c.restart_count}
+                    {
+                        "name": c.name,
+                        "ready": c.ready,
+                        "restart_count": c.restart_count,
+                        "waiting_reason": getattr(
+                            getattr(getattr(c, "state", None), "waiting", None), "reason", None
+                        ),
+                        "previous_termination": _previous_termination(c),
+                    }
                     for c in (status.container_statuses or [])
                 ]
                 pods.append(
@@ -272,11 +291,17 @@ class KubernetesClient:
         pod_name: str,
         container: str = "",
         tail_lines: int = _DEFAULT_TAIL_LINES,
+        previous: bool = False,
     ) -> dict[str, Any]:
         """Fetch recent log lines from a pod container."""
         try:
             core_v1, _, _ = self._get_clients()
-            kwargs: dict[str, Any] = {"tail_lines": tail_lines}
+            kwargs: dict[str, Any] = {
+                "tail_lines": tail_lines,
+                "previous": previous,
+                "limit_bytes": 262144,
+                "_request_timeout": (5, 10),
+            }
             if container:
                 kwargs["container"] = container
             # kubernetes-client's generated deserializer declares this endpoint's
@@ -336,6 +361,15 @@ class KubernetesClient:
                         "available": status.available_replicas,
                         "unavailable": status.unavailable_replicas,
                         "updated": status.updated_replicas,
+                        "generation": getattr(meta, "generation", None),
+                        "observed_generation": getattr(status, "observed_generation", None),
+                        "conditions": [
+                            {"type": c.type, "status": c.status, "reason": c.reason}
+                            for c in getattr(status, "conditions", None) or []
+                        ],
+                        "images": [c.image for c in spec.template.spec.containers or []]
+                        if spec and getattr(spec, "template", None) and spec.template.spec
+                        else [],
                         "labels": dict(meta.labels or {}),
                         "creation_timestamp": (
                             meta.creation_timestamp.isoformat() if meta.creation_timestamp else None
@@ -469,6 +503,7 @@ class KubernetesClient:
                     "ready": cs.ready,
                     "restart_count": cs.restart_count,
                     "state": state,
+                    "previous_termination": _previous_termination(cs),
                 }
 
             return {
@@ -480,6 +515,16 @@ class KubernetesClient:
                 "creation_timestamp": meta.creation_timestamp.isoformat()
                 if meta.creation_timestamp
                 else None,
+                "container_resources": [
+                    {
+                        "name": c.name,
+                        "requests": dict(c.resources.requests or {}) if c.resources else {},
+                        "limits": dict(c.resources.limits or {}) if c.resources else {},
+                    }
+                    for c in (spec.containers or [])
+                ]
+                if spec
+                else [],
                 "owner_references": [
                     {"kind": o.kind, "name": o.name} for o in (meta.owner_references or [])
                 ],
@@ -527,6 +572,54 @@ class KubernetesClient:
                 exc, logger=logger, integration="kubernetes", method="describe_pod"
             )
             return {"success": False, "error": str(exc)}
+
+    def capacity(self, resource: str) -> dict[str, Any]:
+        """Read one page of autoscaling or storage status within the configured namespace."""
+        core, _, _ = self._get_clients()
+        options: dict[str, Any] = {
+            "namespace": self.config.namespace or "default",
+            "limit": 50,
+            "_request_timeout": (5, 10),
+        }
+        if resource == "hpa":
+            page = k8s_client.AutoscalingV2Api(
+                core.api_client
+            ).list_namespaced_horizontal_pod_autoscaler(**options)
+        elif resource == "pvc":
+            page = core.list_namespaced_persistent_volume_claim(**options)
+        else:
+            raise ValueError("Unsupported resource")
+        rows: list[dict[str, Any]] = []
+        for item in page.items or []:
+            spec, status = item.spec, item.status
+            row: dict[str, Any] = {
+                "name": item.metadata.name,
+                "namespace": item.metadata.namespace,
+                "conditions": [
+                    {"type": c.type, "status": c.status, "reason": c.reason}
+                    for c in getattr(status, "conditions", None) or []
+                ],
+            }
+            if resource == "hpa":
+                row.update(
+                    target=spec.scale_target_ref.name,
+                    kind=spec.scale_target_ref.kind,
+                    minimum=spec.min_replicas,
+                    maximum=spec.max_replicas,
+                    current=getattr(status, "current_replicas", None),
+                    desired=getattr(status, "desired_replicas", None),
+                )
+            else:
+                row.update(
+                    storage_class=spec.storage_class_name,
+                    requested=(spec.resources.requests or {}).get("storage")
+                    if spec.resources
+                    else None,
+                    capacity=(getattr(status, "capacity", None) or {}).get("storage"),
+                    phase=getattr(status, "phase", None),
+                )
+            rows.append(row)
+        return {resource: rows, "truncated": bool(getattr(page.metadata, "_continue", None))}
 
     def list_nodes(self, limit: int = _DEFAULT_LIMIT) -> dict[str, Any]:
         """List cluster nodes with conditions and capacity."""

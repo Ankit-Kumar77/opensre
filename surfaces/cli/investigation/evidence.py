@@ -16,7 +16,7 @@ from core.tool import (
 from infrastructure.observability.trace.redaction import redact_sensitive
 from infrastructure.safety.guardrails import get_guardrail_evaluator
 from infrastructure.safety.terminal_output import strip_terminal_controls
-from surfaces.cli.investigation.tools import DIAGNOSTICS
+from surfaces.cli.investigation.tools import DIAGNOSTICS, Diagnostic
 
 _SECRET = re.compile(
     r"(?i)\b(?:(?:bearer|basic)\s+|(?:password|passwd|api[_-]?key|authorization|secret|token)\s*[:=]\s*(?:(?:bearer|basic)\s+)?)[^\s,;]+"
@@ -27,6 +27,41 @@ def clean(text: str) -> str:
     """Apply local redaction and the operator's configured guardrails."""
     safe = strip_terminal_controls(text, keep_whitespace=True)
     return get_guardrail_evaluator().apply(_SECRET.sub("[redacted]", safe))
+
+
+def _observations(policy: Diagnostic, raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Limit result sizes and expose only selected columns from rich API records."""
+    data: dict[str, Any] = {}
+    partial = False
+    for key in policy.observations:
+        value = raw.get(key)
+        if not isinstance(value, (list, dict)) or not value:
+            continue
+        columns = policy.columns.get(key)
+        if isinstance(value, list):
+            if len(value) > 100:
+                partial = True
+                value = value[:100]
+            if columns:
+                value = [
+                    {
+                        k: row[k]
+                        for k in columns
+                        if k in row and isinstance(row[k], (str, int, float, bool))
+                    }
+                    for row in value
+                    if isinstance(row, dict)
+                ]
+                value = [row for row in value if row]
+        elif columns:
+            value = {
+                k: value[k]
+                for k in columns
+                if k in value and isinstance(value[k], (str, int, float, bool))
+            }
+        if value:
+            data[key] = value
+    return data, partial
 
 
 class EvidenceLedger:
@@ -71,17 +106,18 @@ class EvidenceLedger:
             and raw.get("available", True)
             and raw.get("success", True)
         ):
-            fields = DIAGNOSTICS[name].observations
-            data = {k: raw[k] for k in fields if isinstance(raw.get(k), (list, dict)) and raw[k]}
+            policy = DIAGNOSTICS[name]
+            data, capped = _observations(policy, raw)
             state = "empty"
             if data:
                 counts = {k: len(v) for k, v in data.items()}
-                for key in ("snapshot_utc", "start", "end", "step"):
+                for key in ("snapshot_utc", "start", "end", "step", *policy.context):
                     if key in raw:
                         data[key] = raw[key]
                 payload = clean(json.dumps(redact_sensitive(data), default=str, ensure_ascii=False))
                 partial = (
-                    any(raw.get(k) for k in ("truncated", "partial", "truncation_note"))
+                    capped
+                    or any(raw.get(k) for k in ("truncated", "partial", "truncation_note"))
                     or len(payload) > 12000
                 )
                 payload = payload[:12000]

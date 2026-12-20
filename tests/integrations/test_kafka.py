@@ -1,6 +1,8 @@
 """Unit tests for the Kafka integration module."""
 
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -9,6 +11,7 @@ from integrations.kafka import (
     KafkaValidationResult,
     build_kafka_config,
     get_consumer_group_lag,
+    get_topic_health,
     kafka_config_from_env,
 )
 
@@ -144,7 +147,8 @@ class _FakeFuture:
     def __init__(self, result: Any) -> None:
         self._result = result
 
-    def result(self) -> Any:
+    def result(self, timeout: float) -> Any:
+        assert timeout > 0
         return self._result
 
 
@@ -254,3 +258,47 @@ class TestGetConsumerGroupLagImportCompat:
 
         assert result["available"] is False
         assert "ConsumerGroupTopicPartitions" in result["error"]
+
+
+def test_incomplete_offsets_never_claim_a_group_total() -> None:
+    driver = SimpleNamespace(TopicPartition=tuple_partition)
+    model = SimpleNamespace(ConsumerGroupTopicPartitions=str)
+    admin, consumer = MagicMock(), MagicMock()
+    partitions = [
+        _FakeTopicPartitionOffset("payments", 0, 5),
+        _FakeTopicPartitionOffset("payments", 1, -1),
+    ]
+    admin.list_consumer_group_offsets.return_value = {
+        "cart": _FakeFuture(_FakeGroupResult(partitions))
+    }
+    consumer.get_watermark_offsets.return_value = (0, 20)
+    with (
+        patch.dict("sys.modules", {"confluent_kafka": driver, "confluent_kafka._model": model}),
+        patch("integrations.kafka._get_admin_client", return_value=admin),
+        patch("integrations.kafka._get_consumer", return_value=consumer),
+    ):
+        result = get_consumer_group_lag(
+            KafkaConfig(bootstrap_servers="broker.invalid:9092"), "cart"
+        )
+    assert result["partial"] and result["total_lag"] is None
+    assert result["partitions"][0]["lag"] == 15
+    consumer.get_watermark_offsets.assert_called_once()
+    consumer.close.assert_called_once()
+
+
+def tuple_partition(topic: str, partition: int) -> tuple[str, int]:
+    return topic, partition
+
+
+def test_unknown_topic_does_not_trigger_a_named_metadata_request() -> None:
+    admin = MagicMock()
+    admin.list_topics.return_value = SimpleNamespace(
+        topics={"existing": SimpleNamespace(partitions={})}, brokers={}
+    )
+    config = KafkaConfig(bootstrap_servers="broker.invalid:9092")
+    with patch("integrations.kafka._get_admin_client", return_value=admin):
+        missing = get_topic_health(config, topic="unknown")
+        assert missing["available"] and missing["topics"] == []
+        admin.list_topics.assert_called_once_with(timeout=config.timeout_seconds)
+        found = get_topic_health(config, topic="existing")
+        assert found["topics"][0]["name"] == "existing"

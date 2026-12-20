@@ -191,6 +191,11 @@ class KubernetesGetPodLogsTool(BaseTool):
                 "default": "",
                 "description": "Container name (required for multi-container pods)",
             },
+            "previous": {
+                "type": "boolean",
+                "default": False,
+                "description": "Read logs of the previous terminated container instance after a restart.",
+            },
             "tail_lines": {
                 "type": "integer",
                 "default": 100,
@@ -228,6 +233,7 @@ class KubernetesGetPodLogsTool(BaseTool):
         namespace: str = "default",
         container: str = "",
         tail_lines: int = 100,
+        previous: bool = False,
         **_kwargs: Any,
     ) -> dict[str, Any]:
         if not pod_name:
@@ -251,7 +257,11 @@ class KubernetesGetPodLogsTool(BaseTool):
             return _missing_client_error({"lines": [], "total": 0})
         with client:
             result = client.get_pod_logs(
-                namespace=namespace, pod_name=pod_name, container=container, tail_lines=tail_lines
+                namespace=namespace,
+                pod_name=pod_name,
+                container=container,
+                tail_lines=tail_lines,
+                previous=previous,
             )
             if not result.get("success"):
                 return tool_unavailable(
@@ -264,6 +274,7 @@ class KubernetesGetPodLogsTool(BaseTool):
                 "namespace": namespace,
                 "container": result.get("container"),
                 "lines": result["lines"],
+                "previous": previous,
                 "total": result["total"],
             }
 

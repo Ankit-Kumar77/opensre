@@ -11,6 +11,7 @@ from config.constants.google_docs import (
     GOOGLE_DRIVE_FOLDER_ID_ENV,
 )
 from config.constants.helm import OSRE_HELM_INTEGRATION_ENV
+from config.constants.kafka import KAFKA_BOOTSTRAP_SERVERS_ENV
 from config.constants.new_relic import (
     NEW_RELIC_ACCOUNT_ID_ENV,
     NEW_RELIC_API_KEY_ENV,
@@ -111,6 +112,7 @@ def load_env_integration_services() -> list[str]:
         if configured:
             services.append(service)
 
+    add("kafka", _env_is_set(KAFKA_BOOTSTRAP_SERVERS_ENV))
     add(
         "grafana",
         _all_env("GRAFANA_INSTANCE_URL", "GRAFANA_READ_TOKEN") or _env_is_set("GRAFANA_INSTANCES"),

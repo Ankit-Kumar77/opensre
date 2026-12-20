@@ -20,11 +20,17 @@ class YugabyteDBMetricsTool(BaseTool):
     input_schema = {
         "type": "object",
         "properties": {
+            "focus": {
+                "type": "string",
+                "enum": ["", *YugabyteDBClient.focuses],
+                "default": "",
+                "description": "Optional diagnostic group. Filters intersect the metric prefix. A snapshot cannot establish a rate or trend.",
+            },
             "metric": {
                 "type": "string",
                 "default": "",
                 "description": "Optional metric name prefix, empty for first 50 samples.",
-            }
+            },
         },
         "required": [],
         "additionalProperties": False,
@@ -41,7 +47,11 @@ class YugabyteDBMetricsTool(BaseTool):
             return {"endpoint": None}
 
     def run(
-        self, endpoint: MetricsEndpoint | None = None, metric: str = "", **_kwargs: Any
+        self,
+        endpoint: MetricsEndpoint | None = None,
+        metric: str = "",
+        focus: str = "",
+        **_kwargs: Any,
     ) -> dict[str, Any]:
         if not isinstance(endpoint, MetricsEndpoint):
             return {
@@ -49,7 +59,7 @@ class YugabyteDBMetricsTool(BaseTool):
                 "available": False,
                 "error": "Configure YugabyteDB first.",
             }
-        return {"source": self.source, **YugabyteDBClient(endpoint).read(metric)}
+        return {"source": self.source, **YugabyteDBClient(endpoint, focus=focus).read(metric)}
 
 
 yugabytedb_metrics = YugabyteDBMetricsTool()

@@ -315,6 +315,8 @@ from integrations.incident_io import classify as _classify_incident_io
 from integrations.jenkins import classify as _classify_jenkins
 from integrations.jenkins import jenkins_config_from_env
 from integrations.jira import classify as _classify_jira
+from integrations.kafka import classify as _classify_kafka
+from integrations.kafka import kafka_config_from_env
 from integrations.kubernetes import classify as _classify_kubernetes
 from integrations.mariadb import build_mariadb_config
 from integrations.mariadb import classify as _classify_mariadb
@@ -537,6 +539,7 @@ _CLASSIFIERS: dict[str, _ClassifyFn] = {
     "betterstack": _classify_betterstack,
     "azure_sql": _classify_azure_sql,
     "alertmanager": _classify_alertmanager,
+    "kafka": _classify_kafka,
     "kubernetes": _classify_kubernetes,
     "argocd": _classify_argocd,
     "helm": _classify_helm,
@@ -1113,6 +1116,12 @@ def load_env_integrations() -> list[dict[str, Any]]:
                 "mongodb",
                 mongodb_config.model_dump(exclude={"integration_id"}),
             )
+        )
+
+    kafka_config = kafka_config_from_env()
+    if kafka_config:
+        integrations.append(
+            _active_env_record("kafka", kafka_config.model_dump(exclude={"integration_id"}))
         )
 
     redis_config = redis_config_from_env()
@@ -2388,35 +2397,6 @@ def resolve_effective_integrations(
                 {
                     "credentials_file": credentials_file,
                     "folder_id": folder_id,
-                },
-            )
-
-    kafka_integration = classified_integrations.get("kafka")
-    if isinstance(kafka_integration, dict):
-        kafka_credentials = _raw_credentials(kafka_integration)
-        effective["kafka"] = _effective_entry(
-            source_by_service.get("kafka", "local env"),
-            {
-                "bootstrap_servers": str(kafka_credentials.get("bootstrap_servers", "")).strip(),
-                "security_protocol": str(
-                    kafka_credentials.get("security_protocol", "PLAINTEXT")
-                ).strip(),
-                "sasl_mechanism": str(kafka_credentials.get("sasl_mechanism", "")).strip(),
-                "sasl_username": str(kafka_credentials.get("sasl_username", "")).strip(),
-                "sasl_password": str(kafka_credentials.get("sasl_password", "")).strip(),
-            },
-        )
-    else:
-        kafka_servers = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "").strip()
-        if kafka_servers:
-            effective["kafka"] = _effective_entry(
-                "local env",
-                {
-                    "bootstrap_servers": kafka_servers,
-                    "security_protocol": os.getenv("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT").strip(),
-                    "sasl_mechanism": os.getenv("KAFKA_SASL_MECHANISM", "").strip(),
-                    "sasl_username": os.getenv("KAFKA_SASL_USERNAME", "").strip(),
-                    "sasl_password": resolve_env_credential("KAFKA_SASL_PASSWORD"),
                 },
             )
 

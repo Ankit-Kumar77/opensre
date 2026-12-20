@@ -3,7 +3,11 @@ from typing import Any
 from core.domain.types.tools import ToolSurface
 from core.tool import BaseTool, EvidenceType, SideEffectLevel
 from integrations.metrics_endpoint import MetricsEndpoint
-from integrations.victoriametrics.client import VictoriaMetricsClient
+from integrations.victoriametrics.client import (
+    DISCOVERY_LABELS,
+    VictoriaMetricsClient,
+    VictoriaMetricsLookup,
+)
 
 
 class VictoriaMetricsRangeTool(BaseTool):
@@ -62,3 +66,52 @@ class VictoriaMetricsRangeTool(BaseTool):
 
 
 victoriametrics_query_range = VictoriaMetricsRangeTool()
+
+
+class VictoriaMetricsLookupTool(VictoriaMetricsRangeTool):
+    """Discover metrics before querying or compare current and offset expressions."""
+
+    name = "victoriametrics_lookup"
+    description = "Discover metric names, label names or scoped label values using an optional series selector. For instant, supply a MetricsQL query. Use offset for comparisons."
+    input_schema = {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["names", "labels", "values", "instant"]},
+            "query": {
+                "type": "string",
+                "description": "Series selector for discovery or required instant expression",
+            },
+            "label": {
+                "type": "string",
+                "enum": list(DISCOVERY_LABELS),
+                "description": "Required for values",
+            },
+            "minutes": {"type": "integer", "minimum": 1, "maximum": 1440, "default": 30},
+        },
+        "required": ["action"],
+        "additionalProperties": False,
+    }
+    outputs = {"matches": "Discovered names or values", "samples": "Current query observations"}
+
+    def run(
+        self,
+        endpoint: MetricsEndpoint | None = None,
+        query: str = "",
+        minutes: int = 30,
+        action: str = "",
+        label: str = "",
+        **_kwargs: Any,
+    ) -> dict[str, Any]:
+        if not isinstance(endpoint, MetricsEndpoint):
+            return {
+                "source": self.source,
+                "available": False,
+                "error": "Configure VictoriaMetrics first.",
+            }
+        return {
+            "source": self.source,
+            **VictoriaMetricsLookup(endpoint, action, label).read(query, minutes),
+        }
+
+
+victoriametrics_lookup = VictoriaMetricsLookupTool()

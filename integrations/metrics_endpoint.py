@@ -115,6 +115,15 @@ _LABELS = frozenset(
         "node",
         "table_name",
         "server_type",
+        "ns",
+        "cluster_name",
+        "node_name",
+        "metric_type",
+        "table_id",
+        "drive",
+        "processor",
+        "transport",
+        "data_type",
         "exporter",
         "receiver",
         "state",
@@ -132,15 +141,23 @@ class MetricsClient:
     path: ClassVar[str] = "/metrics"
     prefix: ClassVar[str] = ""
 
-    def __init__(self, endpoint: MetricsEndpoint) -> None:
+    focuses: ClassVar[dict[str, tuple[str, ...]]] = {}
+
+    def __init__(self, endpoint: MetricsEndpoint, *, focus: str = "") -> None:
         self.endpoint = endpoint
+        self.focus = focus
 
     def collect(self, metric: str = "", minutes: int = 30) -> dict[str, Any]:
         _ = minutes  # Scrape endpoints have no historical range.
         if not isinstance(metric, str) or not re.fullmatch(r"[\w:]{0,160}", metric):
             raise ValueError("Invalid metric prefix.")
+        if not isinstance(self.focus, str) or (self.focus and self.focus not in self.focuses):
+            raise ValueError("Unknown diagnostic focus.")
+        terms = self.focuses.get(self.focus, ())
         data = self.endpoint.fetch(self.path)
-        rows = []
+        families: dict[str, dict[str, Any]] = {}
+        matched = 0
+        rows: list[dict[str, Any]] = []
         seen = False
         skipped = False
         for line in data.decode().splitlines():
@@ -154,6 +171,11 @@ class MetricsClient:
             if value in {"NaN", "+Inf", "-Inf", "Inf"}:
                 skipped = True
                 continue
+            # Filter before parsing labels on large, high-cardinality exporters.
+            lowered = name.lower()
+            if terms and not any(term in lowered for term in terms):
+                seen = True
+                continue
             labels = {}
             offset = 0
             while raw and offset < len(raw):
@@ -165,14 +187,18 @@ class MetricsClient:
             sample = metric_sample(name, labels, value)
             seen = True
             if name.startswith(metric):
-                rows.append(sample)
-                if len(rows) > 50:
+                matched += 1
+                if terms and name not in families and len(families) < 50:
+                    families[name] = sample
+                elif len(rows) < 50:
+                    rows.append(sample)
+                if matched > 50 and (not terms or len(families) == 50):
                     break
         if not seen:
             raise ValueError("No compatible samples.")
         return {
-            "samples": rows[:50],
-            "truncated": len(rows) > 50,
+            "samples": [*families.values(), *rows][:50],
+            "truncated": matched > 50,
             "partial": skipped,
             "snapshot_utc": datetime.now(UTC).isoformat(),
         }
@@ -182,6 +208,7 @@ class MetricsClient:
             return {"available": True, **self.collect(metric, minutes)}
         except (
             ValueError,
+            AttributeError,
             TypeError,
             KeyError,
             IndexError,

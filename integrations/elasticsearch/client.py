@@ -256,21 +256,36 @@ class ElasticsearchClient:
             )
             return {"success": False, "error": str(exc)}
 
+    def close(self) -> None:
+        if self._client is not None:
+            self._client.close()
+            self._client = None
+
     def get_cluster_health(self) -> dict[str, Any]:
-        """GET /_cluster/health — returns cluster name, status, and shard counts."""
+        """Return cluster health without manufacturing zeros for missing shard counters."""
         try:
             resp = self._get_client().get("/_cluster/health")
             resp.raise_for_status()
             data: dict[str, Any] = resp.json()
+            if data.get("status") not in ("red", "yellow", "green") or data.get("timed_out"):
+                return {"success": False, "error": "No current cluster health."}
+            keys = (
+                "number_of_nodes",
+                "number_of_data_nodes",
+                "active_primary_shards",
+                "active_shards",
+                "unassigned_shards",
+                "initializing_shards",
+                "relocating_shards",
+                "delayed_unassigned_shards",
+                "number_of_pending_tasks",
+                "unassigned_primary_shards",
+            )
             return {
                 "success": True,
                 "cluster_name": data.get("cluster_name", ""),
-                "status": data.get("status", ""),
-                "number_of_nodes": data.get("number_of_nodes", 0),
-                "number_of_data_nodes": data.get("number_of_data_nodes", 0),
-                "active_primary_shards": data.get("active_primary_shards", 0),
-                "active_shards": data.get("active_shards", 0),
-                "unassigned_shards": data.get("unassigned_shards", 0),
+                "status": data["status"],
+                **{key: data[key] for key in keys if type(data.get(key)) is int and data[key] >= 0},
             }
         except httpx.HTTPStatusError as exc:
             capture_service_error(

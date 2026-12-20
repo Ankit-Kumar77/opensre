@@ -22,13 +22,29 @@ The incident description is required. The optional `--minutes` lookback defaults
 
 ## Choose data sources
 
-The model selects relevant reads from your configured integrations. Each run permits up to 16 sequential tool calls across up to 10 model iterations. The investigation command excludes shell execution, project management, arbitrary Kubernetes resource reads, SQL statements and remediation actions. Ordinary `ask` and shell sessions have separate permissions.
+The model selects relevant reads from your configured integrations. Each run permits up to 16 sequential tool calls across up to 10 model iterations. The investigation command excludes arbitrary shell execution, project management, arbitrary Kubernetes resource reads, SQL statements and remediation actions. Ordinary `ask` and shell sessions have separate permissions.
 
-- **Kubernetes** supplies pods, recent pod logs, events, nodes, services, deployments and StatefulSets. Configure the intended context and namespace.
+- **Kubernetes** supplies pods, recent pod logs, events, nodes, services, deployments and StatefulSets. Configure the intended context and namespace. Ask for previous container logs, last termination reasons, resource limits, rollout conditions and image versions. For autoscaling and storage, grant list access to horizontal pod autoscalers and persistent volume claims in the selected namespace. Each capacity request reads up to 50 resources. Node inspection needs separate cluster-level access. Pod logs are limited to 100 lines and 256 KiB. The container runtime may no longer retain previous logs.
 - **Grafana** supplies metrics, logs, traces and annotations. **Alertmanager** supplies alerts.
-- **Elasticsearch** log search uses the `opensearch` integration and its configured index pattern.
+- **Elasticsearch** log search uses the `opensearch` integration and its configured index pattern. A separate cluster health read supplies node counts, shard allocation and pending tasks where available. It needs cluster monitoring access. Log search can still work without that permission.
 - **GitHub** supplies commit history for the configured owner, repository and branch. Confirm deployment separately.
 - **PostgreSQL and MySQL** supply server status, including connection statistics.
+
+### Trace and deployment evidence
+
+Use `uv run --frozen opensre integrations setup <service>` and then `uv run --frozen opensre integrations verify <service>` for `tempo`, `jenkins`, `helm` or `redis`. Configure only the services needed for the incident.
+
+- **Tempo** searches by service, span and duration. Supply a trace ID to inspect span and parent IDs, service, status and timing. The investigation omits arbitrary span attributes and status messages. A trace lookup can refer to an older request outside the search window.
+- **Jenkins** provides recent builds and pipeline stages. Give the job path and, for a specific run, its build number. Build success alone does not establish deployment.
+- **Helm** uses the configured local Helm executable, context and namespace. Use a trusted executable and kubeconfig. The investigation lists up to 50 releases in the configured default namespace (fallback `default`) and reads up to 10 revisions by release name. Values and manifests are excluded.
+- **Argo CD** provides application health, sync state and recent revisions. Set `ARGOCD_BASE_URL` and `ARGOCD_AUTH_TOKEN`, or use `ARGOCD_USERNAME` and `ARGOCD_PASSWORD`. Optionally scope with `ARGOCD_PROJECT` and `ARGOCD_APP_NAMESPACE`. Run `uv run --frozen opensre integrations verify argocd`. Specify an application name to retrieve its history. Release and build histories are recent snapshots, so compare their timestamps with the incident window.
+- **Redis** reports memory use, clients, eviction counters and replication. No key scans or command payloads are included.
+- **Kafka** requires the optional `confluent-kafka` driver. Set `KAFKA_BOOTSTRAP_SERVERS`. Match `KAFKA_SECURITY_PROTOCOL` to the cluster (default `PLAINTEXT`). For SASL set `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME` and `KAFKA_SASL_PASSWORD`. Prefer `SASL_SSL` for password authentication. Run `uv run --frozen opensre integrations verify kafka`. Ask for partition health or supply the consumer group ID for lag. The metadata read covers up to 20 non-internal topics with 50 partitions each. Lag reads cover up to 50 partitions. Incomplete offsets do not establish a group total.
+
+```bash
+uv run --frozen opensre investigate --minutes 45 "Check cart pod restarts, previous logs, HPA conditions and recent deployment revisions."
+uv run --frozen opensre investigate "Trace the slow checkout requests in Tempo. Which spans took the longest?"
+```
 
 ### Add metrics endpoints
 
@@ -50,6 +66,16 @@ You can also supply the settings through the environment. A saved service takes 
 | `opentelemetry` | `OPENTELEMETRY_URL` | `OPENTELEMETRY_TOKEN` | [Collector internal telemetry](https://opentelemetry.io/docs/collector/internal-telemetry/) at `/metrics` with `otelcol_` samples |
 
 For VictoriaMetrics clusters, include the tenant's Prometheus query prefix in the base URL. Range results include up to 10 series and 31 points per series. The other three integrations read up to 50 matching current Prometheus text samples. A Collector snapshot describes pipeline health. For application traces, configure a trace backend such as Grafana Tempo through Grafana.
+
+For **VictoriaMetrics**, ask for metric names, label names, label values or an instant MetricsQL query. Use a series selector to narrow discovery. Discovery returns up to 50 entries. Label values are restricted to `cluster`, `namespace`, `service`, `pod`, `job`, `instance`, `node` and `container`. Instant queries return up to 10 samples. For a baseline, compare a current expression with the same expression using a MetricsQL `offset`.
+
+Ask for a focused snapshot to find relevant data in large exporters. The filters match available metric families by name. Exporter versions and configuration determine coverage. No matching samples means evidence is missing. A single cumulative counter cannot establish a recent failure rate.
+
+| Source | Supported focus groups |
+| --- | --- |
+| Aerospike | Cluster, writes (including stop-writes), replication and migration, storage, latency |
+| YugabyteDB | Tablets and leaders, replication and consensus, storage and compaction, query and RPC counters |
+| OpenTelemetry Collector | Queues, delivery failures, ingestion and resource use |
 
 The four metrics readers reject redirects, compressed responses and responses over 8 MiB. They use direct connections with a five-second per-operation timeout and check elapsed time while reading. If verification fails, check the base path, TLS trust, access policy, response size and metric names.
 

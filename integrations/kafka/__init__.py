@@ -8,56 +8,29 @@ consumer group lag, and broker health. No produce or consume operations.
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass
+from time import monotonic
 from typing import Any
 
-from pydantic import Field, field_validator
-
-from config.constants.kafka import (
-    KAFKA_BOOTSTRAP_SERVERS_ENV,
-    KAFKA_SASL_MECHANISM_ENV,
-    KAFKA_SASL_PASSWORD_ENV,
-    KAFKA_SASL_USERNAME_ENV,
-    KAFKA_SECURITY_PROTOCOL_ENV,
-)
-from config.strict_config import StrictConfigModel
 from core.tool_framework.utils import tool_unavailable
 from integrations._validation_helpers import report_validation_failure
+from integrations.kafka.config import (
+    DEFAULT_KAFKA_SECURITY_PROTOCOL,
+)
+from integrations.kafka.config import (
+    KafkaConfig as KafkaConfig,
+)
+from integrations.kafka.config import (
+    build_kafka_config as build_kafka_config,
+)
+from integrations.kafka.config import (
+    classify as classify,
+)
+from integrations.kafka.config import (
+    kafka_config_from_env as kafka_config_from_env,
+)
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_KAFKA_SECURITY_PROTOCOL = "PLAINTEXT"
-DEFAULT_KAFKA_TIMEOUT_SECONDS = 10.0
-DEFAULT_KAFKA_MAX_RESULTS = 50
-
-
-class KafkaConfig(StrictConfigModel):
-    """Normalized Kafka connection settings."""
-
-    bootstrap_servers: str = ""
-    security_protocol: str = DEFAULT_KAFKA_SECURITY_PROTOCOL
-    sasl_mechanism: str = ""
-    sasl_username: str = ""
-    sasl_password: str = ""
-    timeout_seconds: float = Field(default=DEFAULT_KAFKA_TIMEOUT_SECONDS, gt=0)
-    max_results: int = Field(default=DEFAULT_KAFKA_MAX_RESULTS, gt=0, le=200)
-    integration_id: str = ""
-
-    @field_validator("bootstrap_servers", mode="before")
-    @classmethod
-    def _normalize_bootstrap_servers(cls, value: Any) -> str:
-        return str(value or "").strip()
-
-    @field_validator("security_protocol", mode="before")
-    @classmethod
-    def _normalize_security_protocol(cls, value: Any) -> str:
-        normalized = str(value or DEFAULT_KAFKA_SECURITY_PROTOCOL).strip().upper()
-        return normalized or DEFAULT_KAFKA_SECURITY_PROTOCOL
-
-    @property
-    def is_configured(self) -> bool:
-        return bool(self.bootstrap_servers)
 
 
 @dataclass(frozen=True)
@@ -91,29 +64,6 @@ def kafka_extract_params(sources: dict[str, dict]) -> dict[str, Any]:
     }
 
 
-def build_kafka_config(raw: dict[str, Any] | None) -> KafkaConfig:
-    """Build a normalized Kafka config object from env/store data."""
-    return KafkaConfig.model_validate(raw or {})
-
-
-def kafka_config_from_env() -> KafkaConfig | None:
-    """Load a Kafka config from env vars."""
-    bootstrap_servers = os.getenv(KAFKA_BOOTSTRAP_SERVERS_ENV, "").strip()
-    if not bootstrap_servers:
-        return None
-    return build_kafka_config(
-        {
-            "bootstrap_servers": bootstrap_servers,
-            "security_protocol": os.getenv(
-                KAFKA_SECURITY_PROTOCOL_ENV, DEFAULT_KAFKA_SECURITY_PROTOCOL
-            ).strip(),
-            "sasl_mechanism": os.getenv(KAFKA_SASL_MECHANISM_ENV, "").strip(),
-            "sasl_username": os.getenv(KAFKA_SASL_USERNAME_ENV, "").strip(),
-            "sasl_password": os.getenv(KAFKA_SASL_PASSWORD_ENV, "").strip(),
-        }
-    )
-
-
 def _get_admin_client(config: KafkaConfig) -> Any:
     """Create a confluent_kafka AdminClient from config."""
     from confluent_kafka.admin import AdminClient
@@ -142,6 +92,7 @@ def _get_consumer(config: KafkaConfig) -> Any:
         "security.protocol": config.security_protocol,
         "group.id": f"opensre-internal-{config.integration_id or 'readonly'}",
         "enable.auto.commit": False,
+        "allow.auto.create.topics": False,
         "auto.offset.reset": "latest",
         "socket.timeout.ms": int(config.timeout_seconds * 1000),
         "request.timeout.ms": int(config.timeout_seconds * 1000),
@@ -198,19 +149,23 @@ def get_topic_health(
     effective_limit = min(limit or config.max_results, config.max_results)
     try:
         admin = _get_admin_client(config)
-        if topic:
-            metadata = admin.list_topics(topic=topic, timeout=config.timeout_seconds)
-        else:
-            metadata = admin.list_topics(timeout=config.timeout_seconds)
+        # Named metadata requests can auto-create unknown topics on some brokers.
+        # Filter the existing catalog locally for every surface, including chat.
+        metadata = admin.list_topics(timeout=config.timeout_seconds)
 
+        partial = False
         topics: list[dict[str, Any]] = []
         for tname, tmeta in metadata.topics.items():
-            if tname.startswith("__"):
+            if tname.startswith("__") or (topic and tname != topic):
                 continue
             if len(topics) >= effective_limit:
+                partial = True
                 break
-            partitions = []
+            partitions: list[dict[str, Any]] = []
             for pid, pmeta in tmeta.partitions.items():
+                if len(partitions) >= config.max_results:
+                    partial = True
+                    break
                 partitions.append(
                     {
                         "id": pid,
@@ -231,6 +186,7 @@ def get_topic_health(
             "source": "kafka",
             "available": True,
             "broker_count": len(metadata.brokers),
+            "partial": partial,
             "topics_returned": len(topics),
             "cluster_topic_count": len(metadata.topics),
             "topics": topics,
@@ -276,22 +232,32 @@ def get_consumer_group_lag(
         consumer = _get_consumer(config)
 
         try:
+            deadline = monotonic() + config.timeout_seconds
             group_offsets = admin.list_consumer_group_offsets(
                 [ConsumerGroupTopicPartitions(group_id)]
             )
             group_result = None
             for group_future in group_offsets.values():
-                group_result = group_future.result()
+                group_result = group_future.result(timeout=max(0.0, deadline - monotonic()))
 
-            lag_info = []
+            partial = False
+            lag_info: list[dict[str, Any]] = []
             for tp in group_result.topic_partitions if group_result else []:
-                if tp.error:
+                remaining = deadline - monotonic()
+                if remaining <= 0 or len(lag_info) >= config.max_results:
+                    partial = True
+                    break
+                if tp.error or tp.offset < 0:
+                    partial = True
                     continue
                 lo, hi = consumer.get_watermark_offsets(
                     TopicPartition(tp.topic, tp.partition),
-                    timeout=config.timeout_seconds,
+                    timeout=remaining,
                 )
-                committed = tp.offset if tp.offset >= 0 else 0
+                if not lo <= tp.offset <= hi:
+                    partial = True
+                    continue
+                committed = tp.offset
                 lag = max(0, hi - committed)
                 lag_info.append(
                     {
@@ -308,7 +274,8 @@ def get_consumer_group_lag(
                 "source": "kafka",
                 "available": True,
                 "group_id": group_id,
-                "total_lag": total_lag,
+                "total_lag": total_lag if lag_info and not partial else None,
+                "partial": partial,
                 "partitions": lag_info,
             }
         finally:

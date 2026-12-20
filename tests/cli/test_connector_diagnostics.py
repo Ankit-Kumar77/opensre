@@ -1,0 +1,284 @@
+"""Exercise real catalog, restricted registry and evidence paths with offline transports."""
+
+import json
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from core.llm.types import ToolCall
+from core.tool import ToolExecutionHooks, availability_view
+from core.tool.execution import execute_tool_calls
+from integrations.catalog import classify_integrations, load_env_integrations
+from integrations.kubernetes.client import KubernetesClient
+from integrations.metrics_endpoint import MetricsEndpoint
+from surfaces.cli.investigation.evidence import EvidenceLedger
+from surfaces.cli.investigation.tools import diagnostic_tools
+
+
+def _resolve(settings: dict[str, Any]) -> dict[str, Any]:
+    return classify_integrations(
+        [{"service": s, "credentials": c, "status": "active"} for s, c in settings.items()]
+    )
+
+
+def _run(source: dict[str, Any], name: str, **args: Any) -> Any:
+    tools = diagnostic_tools(source, datetime.now(UTC), 23)
+    ledger = EvidenceLedger()
+    return execute_tool_calls(
+        [ToolCall("id", name, args)],
+        list(tools),
+        source,
+        hooks=ToolExecutionHooks(before_tool_call=ledger.before, after_tool_call=ledger.after),
+    )[0]
+
+
+def test_scoped_registry_uses_real_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KAFKA_BOOTSTRAP_SERVERS", "broker.invalid:9092")
+    monkeypatch.setenv("KAFKA_SASL_PASSWORD", "private-value")
+    resolved = classify_integrations(
+        [r for r in load_env_integrations() if r["service"] == "kafka"]
+    )
+    resolved.update(
+        _resolve(
+            {
+                "redis": {"host": "cache.invalid"},
+                "argocd": {"base_url": "https://deploy.invalid", "bearer_token": "private-value"},
+                "jenkins": {
+                    "base_url": "https://ci.invalid",
+                    "username": "fixture",
+                    "api_token": "private-value",
+                },
+                "tempo": {"url": "https://tempo.invalid"},
+                "helm": {"default_namespace": "payments"},
+                "kubernetes": {"kubeconfig_path": "fixture", "namespace": "payments"},
+                "opensearch": {"url": "https://search.invalid"},
+                "victoriametrics": {"base_url": "https://vm.invalid"},
+            }
+        )
+    )
+    tools = {t.name: t for t in diagnostic_tools(resolved, datetime.now(UTC), 23)}
+    assert {
+        "get_redis_server_info",
+        "get_redis_replication",
+        "get_kafka_topic_health",
+        "get_kafka_consumer_group_lag",
+        "argocd_application_status",
+        "helm_list_releases",
+        "helm_release_history",
+        "list_jenkins_builds",
+        "get_jenkins_pipeline_stages",
+        "query_tempo",
+        "kubernetes_capacity",
+        "kubernetes_describe_pod",
+        "elasticsearch_cluster_health",
+        "victoriametrics_lookup",
+    } <= tools.keys()
+    view = availability_view(resolved)
+    for tool in tools.values():
+        assert tool.validate_public_input(
+            {
+                "url": "https://untrusted.invalid",
+                "namespace": "other",
+                "helm_path": "other",
+                "password": "secret",
+            }
+        )
+    helm = tools["helm_list_releases"].extract_params(view)
+    assert not helm["all_namespaces"] and helm["namespace"] == "payments"
+    assert tools["helm_release_history"].validate_public_input({}) is not None
+    kafka = tools["get_kafka_topic_health"]
+    assert kafka.validate_public_input({"topic": "unknown"}) is not None
+    assert kafka.extract_params(view)["sasl_password"] == "private-value"
+    assert tools["query_tempo"].extract_params(view)["time_range_minutes"] == 23
+    assert "helm_get_release_values" not in tools
+
+
+@pytest.mark.parametrize(
+    ("vendor", "focus", "metric"),
+    [
+        ("opentelemetry", "queues", "otelcol_exporter_queue_size"),
+        ("yugabytedb", "tablets", "yb_master_leaderless_tablets"),
+        ("aerospike", "writes", "aerospike_namespace_stop_writes"),
+    ],
+)
+def test_focus_reaches_late_metric_families(
+    monkeypatch: pytest.MonkeyPatch, vendor: str, focus: str, metric: str
+) -> None:
+    def fetch(*args: Any) -> bytes:
+        return (
+            (metric + '_count{token="private-value"} 1\n') * 60 + metric + '{cluster="east"} 0\n'
+        ).encode()
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    sources = _resolve({vendor: {"base_url": "https://metrics.invalid"}})
+    result = _run(sources, vendor + "_metrics", focus=focus)
+    assert result.details["status"] == "partial"
+    assert (
+        metric in result.content
+        and "east" in result.content
+        and "private-value" not in result.content
+    )
+    assert result.details["counts"] == {"samples": 50}
+
+
+def test_lookup_is_bounded_and_tenant_scoped(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fetch(self: MetricsEndpoint, path: str, params: dict[str, str]) -> bytes:
+        assert self.base_url.endswith("/tenant")
+        if path == "/api/v1/query":
+            return json.dumps(
+                {
+                    "status": "success",
+                    "data": {
+                        "resultType": "vector",
+                        "result": [
+                            {
+                                "metric": {"job": "api", "token": "private-value"},
+                                "value": [int(params["time"]), "0"],
+                            }
+                        ],
+                    },
+                }
+            ).encode()
+        assert path == "/api/v1/label/__name__/values" and params["limit"] == "51"
+        assert int(params["end"]) - int(params["start"]) == 23 * 60
+        return json.dumps({"status": "success", "data": ["up"] * 51}).encode()
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    sources = _resolve({"victoriametrics": {"base_url": "https://vm.invalid/tenant"}})
+    names = _run(sources, "victoriametrics_lookup", action="names")
+    assert names.details["status"] == "partial" and names.details["counts"] == {"matches": 50}
+    point = _run(sources, "victoriametrics_lookup", action="instant", query="up")
+    assert point.details["status"] == "observed" and "private-value" not in point.content
+    assert _run(sources, "victoriametrics_lookup", action="values", label="token").is_error
+
+
+def test_tempo_preserves_trace_links_and_removes_attributes() -> None:
+    sources = _resolve({"tempo": {"url": "https://tempo.invalid"}})
+    span = {
+        "traceId": "abcd",
+        "spanId": "12",
+        "parentSpanId": "34",
+        "name": "checkout",
+        "attributes": [{"key": "details", "value": {"stringValue": "private-value"}}],
+        "status": {"code": 2},
+    }
+    with patch("integrations.tempo.client.httpx.get") as get:
+        get.return_value.json.return_value = {
+            "resourceSpans": [{"scopeSpans": [{"spans": [span]}]}]
+        }
+        result = _run(sources, "query_tempo", action="get_trace", trace_id="abcd")
+        assert "parent_span_id" in result.content and "private-value" not in result.content
+        assert _run(sources, "query_tempo", action="get_trace", trace_id="../metrics").is_error
+        assert get.call_count == 1
+
+
+def test_capacity_and_previous_logs_stay_in_namespace() -> None:
+    sources = _resolve({"kubernetes": {"kubeconfig_path": "fixture", "namespace": "payments"}})
+    core = MagicMock()
+    core.read_namespaced_pod_log.return_value.data = b"prior crash"
+    claim = SimpleNamespace(
+        metadata=SimpleNamespace(name="data", namespace="payments"),
+        spec=SimpleNamespace(storage_class_name="ssd", resources=None),
+        status=SimpleNamespace(phase="Pending"),
+    )
+    core.list_namespaced_persistent_volume_claim.return_value = SimpleNamespace(
+        items=[claim], metadata=SimpleNamespace(_continue="next")
+    )
+    with patch.object(KubernetesClient, "_get_clients", return_value=(core, None, None)):
+        result = _run(sources, "kubernetes_capacity", resource="pvc")
+        assert result.details["status"] == "partial" and "Pending" in result.content
+        assert (
+            core.list_namespaced_persistent_volume_claim.call_args.kwargs["namespace"] == "payments"
+        )
+        logs = _run(sources, "kubernetes_get_pod_logs", pod_name="cart", previous=True)
+        assert "prior crash" in logs.content
+        kwargs = core.read_namespaced_pod_log.call_args.kwargs
+        assert (
+            kwargs["previous"] and kwargs["namespace"] == "payments" and kwargs["limit_bytes"] > 0
+        )
+
+
+def test_cluster_monitor_access_failure_does_not_fabricate_health() -> None:
+    sources = _resolve({"opensearch": {"url": "https://search.invalid"}})
+    with patch("integrations.elasticsearch.client.ElasticsearchClient._get_client") as client:
+        response = client.return_value.get.return_value
+        response.json.return_value = {
+            "status": "yellow",
+            "unassigned_shards": 3,
+            "relocating_shards": 1,
+        }
+        result = _run(sources, "elasticsearch_cluster_health")
+        assert "unassigned_shards" in result.content and "relocating_shards" in result.content
+        response.json.return_value = {"timed_out": True, "status": "green"}
+        assert _run(sources, "elasticsearch_cluster_health").details["status"] == "unavailable"
+
+
+def test_helm_history_rejects_flags_and_keeps_namespace() -> None:
+    sources = _resolve({"helm": {"default_namespace": "payments"}})
+    with (
+        patch("integrations.helm.client.HelmClient._resolved_helm_path", return_value="helm"),
+        patch(
+            "integrations.helm.client.HelmClient._run",
+            return_value=(
+                0,
+                '[{"revision":3,"status":"failed","description":"private-value"}]',
+                "",
+            ),
+        ) as run,
+    ):
+        invalid = _run(sources, "helm_release_history", release_name="--help")
+        assert invalid.is_error
+        run.assert_not_called()
+        result = _run(sources, "helm_release_history", release_name="api")
+        assert "failed" in result.content and "private-value" not in result.content
+        assert run.call_args.args[0][:4] == ["history", "api", "-n", "payments"]
+
+
+def test_argo_history_excludes_deployment_payloads() -> None:
+    sources = _resolve(
+        {"argocd": {"base_url": "https://deploy.invalid", "bearer_token": "private-value"}}
+    )
+    summary = {
+        "success": True,
+        "application": {"name": "cart", "sync_status": "Synced", "repo_url": "private-value"},
+        "recent_history": [
+            {"revision": "deadbeef", "source": {"helm": {"values": "private-value"}}}
+        ],
+    }
+    with patch(
+        "integrations.argocd.client.ArgoCDClient.get_application_summary", return_value=summary
+    ):
+        result = _run(sources, "argocd_application_status", application_name="cart")
+        assert "deadbeef" in result.content and "Synced" in result.content
+        assert "private-value" not in result.content
+
+
+def test_hpa_limits_and_conditions() -> None:
+    sources = _resolve({"kubernetes": {"kubeconfig_path": "fixture", "namespace": "payments"}})
+    hpa = SimpleNamespace(
+        metadata=SimpleNamespace(name="cart", namespace="payments"),
+        spec=SimpleNamespace(
+            scale_target_ref=SimpleNamespace(name="cart", kind="Deployment"),
+            min_replicas=2,
+            max_replicas=10,
+        ),
+        status=SimpleNamespace(
+            current_replicas=10,
+            desired_replicas=10,
+            conditions=[
+                SimpleNamespace(type="ScalingLimited", status="True", reason="TooManyReplicas")
+            ],
+        ),
+    )
+    with (
+        patch.object(KubernetesClient, "_get_clients", return_value=(MagicMock(), None, None)),
+        patch("integrations.kubernetes.client.k8s_client.AutoscalingV2Api") as api,
+    ):
+        api.return_value.list_namespaced_horizontal_pod_autoscaler.return_value = SimpleNamespace(
+            items=[hpa], metadata=None
+        )
+        result = _run(sources, "kubernetes_capacity", resource="hpa")
+        assert result.details["status"] == "observed" and "TooManyReplicas" in result.content

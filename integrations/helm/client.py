@@ -245,6 +245,10 @@ class HelmClient:
         limit = max(1, min(max_revisions, 64))
         if not rel:
             return {"success": False, "error": "release name is required", "history": []}
+        if len(rel) > 53 or not re.fullmatch(
+            r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*", rel
+        ):
+            return {"success": False, "error": "Invalid Helm release name.", "history": []}
         code, out, err = self._run(
             ["history", rel, "-n", ns, "-o", "json", "--max", str(limit)],
             timeout=_DEFAULT_CMD_TIMEOUT,

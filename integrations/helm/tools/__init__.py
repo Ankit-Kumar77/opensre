@@ -247,8 +247,7 @@ class HelmReleaseHistoryTool(BaseTool):
     outputs = {"history": "helm history revisions"}
 
     def is_available(self, sources: dict) -> bool:
-        h = sources.get("helm", {})
-        return bool(h.get("connection_verified") and str(h.get("release_name", "")).strip())
+        return bool(sources.get("helm", {}).get("connection_verified"))
 
     def extract_params(self, sources: dict) -> dict[str, Any]:
         h = sources["helm"]

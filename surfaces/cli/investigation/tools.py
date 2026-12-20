@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -15,15 +15,108 @@ class Diagnostic:
     arguments: tuple[str, ...]
     observations: tuple[str, ...]
     window: str = ""
+    columns: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    fixed: dict[str, Any] = field(default_factory=dict)
+    context: tuple[str, ...] = ()
+    defaults_from: dict[str, str] = field(default_factory=dict)
+
+
+_APPLICATION_FIELDS = (
+    "name",
+    "namespace",
+    "project",
+    "destination_namespace",
+    "health_status",
+    "sync_status",
+    "revision",
+    "operation_phase",
+)
 
 
 DIAGNOSTICS = {
-    "aerospike_metrics": Diagnostic(("metric",), ("samples",)),
-    "opentelemetry_metrics": Diagnostic(("metric",), ("samples",)),
-    "yugabytedb_metrics": Diagnostic(("metric",), ("samples",)),
+    "aerospike_metrics": Diagnostic(("metric", "focus"), ("samples",)),
+    "opentelemetry_metrics": Diagnostic(("metric", "focus"), ("samples",)),
+    "yugabytedb_metrics": Diagnostic(("metric", "focus"), ("samples",)),
     "victoriametrics_query_range": Diagnostic(("query",), ("samples",), "minutes"),
+    "victoriametrics_lookup": Diagnostic(
+        ("action", "query", "label"), ("matches", "samples"), "minutes"
+    ),
+    "elasticsearch_cluster_health": Diagnostic((), ("health",)),
+    "kubernetes_capacity": Diagnostic(("resource",), ("hpa", "pvc")),
+    "kubernetes_describe_pod": Diagnostic(
+        ("pod_name",),
+        ("status", "owner_references", "container_resources"),
+        context=("namespace", "name"),
+    ),
+    "get_redis_server_info": Diagnostic((), ("memory", "clients", "stats")),
+    "get_redis_replication": Diagnostic(
+        (), ("master", "replicas"), context=("role", "connected_slaves", "master_repl_offset")
+    ),
+    "get_kafka_topic_health": Diagnostic((), ("topics",), fixed={"topic": "", "limit": 20}),
+    "get_kafka_consumer_group_lag": Diagnostic(
+        ("group_id",), ("partitions",), context=("group_id",)
+    ),
+    "argocd_application_status": Diagnostic(
+        ("application_name",),
+        ("application", "applications", "recent_history"),
+        columns={
+            "application": _APPLICATION_FIELDS,
+            "applications": _APPLICATION_FIELDS,
+            "recent_history": ("id", "revision", "deployedAt", "deployStartedAt"),
+        },
+    ),
+    "helm_list_releases": Diagnostic(
+        (),
+        ("releases",),
+        columns={
+            "releases": (
+                "name",
+                "namespace",
+                "revision",
+                "updated",
+                "status",
+                "chart",
+                "app_version",
+            )
+        },
+        fixed={"all_namespaces": False, "max_releases": 50, "namespace": "default"},
+        defaults_from={"namespace": "default_namespace"},
+    ),
+    "helm_release_history": Diagnostic(
+        ("release_name",),
+        ("history",),
+        columns={"history": ("revision", "updated", "status", "chart", "app_version")},
+        context=("release", "namespace"),
+    ),
+    "list_jenkins_builds": Diagnostic(
+        ("job_name",),
+        ("builds",),
+        columns={"builds": ("job", "number", "status", "building", "timestamp", "duration_ms")},
+    ),
+    "get_jenkins_pipeline_stages": Diagnostic(("job_name", "build_number"), ("stages",)),
+    "query_tempo": Diagnostic(
+        ("action", "trace_id", "service", "span_name", "min_duration_ms", "max_duration_ms"),
+        ("traces", "spans", "services", "span_names"),
+        "time_range_minutes",
+        columns={
+            "spans": (
+                "name",
+                "span_id",
+                "parent_span_id",
+                "trace_id",
+                "service_name",
+                "duration_ms",
+                "status_code",
+                "kind",
+            )
+        },
+    ),
     "kubernetes_list_pods": Diagnostic(("label_selector",), ("pods",)),
-    "kubernetes_get_pod_logs": Diagnostic(("pod_name", "container"), ("lines",)),
+    "kubernetes_get_pod_logs": Diagnostic(
+        ("pod_name", "container", "previous"),
+        ("lines",),
+        context=("pod_name", "container", "previous"),
+    ),
     "kubernetes_list_nodes": Diagnostic((), ("nodes",)),
     "kubernetes_list_services": Diagnostic(("label_selector",), ("services",)),
     "kubernetes_list_statefulsets": Diagnostic((), ("statefulsets",)),
@@ -55,6 +148,9 @@ def _restrict(
 
     def extract(sources: dict[str, dict]) -> dict[str, Any]:
         params = tool.extract_params(sources)
+        params.update(policy.fixed)
+        for key, origin in policy.defaults_from.items():
+            params[key] = params.get(origin) or policy.fixed[key]
         if policy.window == "since":
             params.update(
                 since=(end - timedelta(minutes=minutes)).isoformat(), until=end.isoformat()

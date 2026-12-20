@@ -20,11 +20,17 @@ class AerospikeMetricsTool(BaseTool):
     input_schema = {
         "type": "object",
         "properties": {
+            "focus": {
+                "type": "string",
+                "enum": ["", *AerospikeClient.focuses],
+                "default": "",
+                "description": "Optional diagnostic group. Filters intersect the metric prefix. A snapshot cannot establish a rate or trend.",
+            },
             "metric": {
                 "type": "string",
                 "default": "",
                 "description": "Optional metric name prefix, empty for first 50 samples.",
-            }
+            },
         },
         "required": [],
         "additionalProperties": False,
@@ -41,7 +47,11 @@ class AerospikeMetricsTool(BaseTool):
             return {"endpoint": None}
 
     def run(
-        self, endpoint: MetricsEndpoint | None = None, metric: str = "", **_kwargs: Any
+        self,
+        endpoint: MetricsEndpoint | None = None,
+        metric: str = "",
+        focus: str = "",
+        **_kwargs: Any,
     ) -> dict[str, Any]:
         if not isinstance(endpoint, MetricsEndpoint):
             return {
@@ -49,7 +59,7 @@ class AerospikeMetricsTool(BaseTool):
                 "available": False,
                 "error": "Configure Aerospike exporter first.",
             }
-        return {"source": self.source, **AerospikeClient(endpoint).read(metric)}
+        return {"source": self.source, **AerospikeClient(endpoint, focus=focus).read(metric)}
 
 
 aerospike_metrics = AerospikeMetricsTool()
