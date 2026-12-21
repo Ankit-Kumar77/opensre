@@ -37,7 +37,7 @@ def database(home: Path, *, write: bool = False) -> Iterator[sqlite3.Connection]
                     migrate(conn)
                 else:
                     conn.execute("PRAGMA query_only=ON")
-                    if conn.execute("PRAGMA user_version").fetchone()[0] != 1:
+                    if conn.execute("PRAGMA user_version").fetchone()[0] not in (1, 2):
                         raise IncidentError("Incident memory schema is unavailable.")
                 yield conn
     except (OSError, sqlite3.Error) as exc:
