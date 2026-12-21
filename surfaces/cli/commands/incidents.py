@@ -1,0 +1,165 @@
+"""Operator-only local knowledge management. No agent or connector is constructed."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import textwrap
+from typing import Any
+
+import click
+
+from config.constants.paths import session_home
+from infrastructure.process.runtime_flags import is_json_output
+from surfaces.cli.investigation.scope import ScopeError, load_policy, memory_sources
+from surfaces.cli.investigation.storage.database import IncidentError
+from surfaces.cli.investigation.storage.entries import KINDS, Entry, Store
+
+
+class IncidentGroup(click.Group):
+    def invoke(self, ctx: click.Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except (IncidentError, ScopeError) as exc:
+            if is_json_output():
+                click.echo(json.dumps({"status": "error", "message": str(exc)}))
+                raise click.exceptions.Exit(2) from exc
+            raise click.ClickException(str(exc)) from exc
+
+
+@click.group("incidents", cls=IncidentGroup)
+@click.option(
+    "--source",
+    "sources",
+    multiple=True,
+    metavar="SERVICE[:INSTANCE]",
+    help="Limit to these sources. Repeat for mixed records. Required for add. Otherwise defaults to policy.",
+)
+@click.pass_context
+def incidents_command(ctx: click.Context, sources: tuple[str, ...]) -> None:
+    """Manage local incident history and operator knowledge."""
+    ctx.obj = sources
+
+
+def _store(sources: tuple[str, ...], *, adding: bool = False) -> Store:
+    policy = load_policy()
+    selected = memory_sources(policy, sources)
+    if adding and not sources:
+        raise IncidentError("Add requires at least one --source before add.")
+    return Store(
+        session_home(),
+        None if selected is None else frozenset(selected),
+        None if policy.allowed_tools is None else frozenset(policy.allowed_tools),
+    )
+
+
+def _render(entry: Entry, *, full: bool = False) -> None:
+    if is_json_output():
+        click.echo(json.dumps(entry.public(), ensure_ascii=False))
+        return
+    width = max(32, shutil.get_terminal_size().columns)
+    click.echo(f"{entry.id} / {entry.kind}")
+    click.echo(textwrap.fill(entry.title, width=width))
+    click.echo(
+        textwrap.fill(
+            f"{entry.created_utc} / {entry.origin} / " + ", ".join(entry.sources), width=width
+        )
+    )
+    if entry.confirmed_utc:
+        click.echo(f"Operator confirmed / {entry.confirmed_utc}")
+    if full:
+        for label, value in (
+            ("Notes", entry.body),
+            ("Confirmed cause", entry.cause),
+            ("Successful remediation", entry.remediation),
+        ):
+            if value:
+                click.echo(f"\n{label}")
+                for line in value.splitlines():
+                    click.echo(textwrap.fill(line, width=width))
+
+
+@incidents_command.command("add")
+@click.option("--kind", type=click.Choice(KINDS), default="incident", show_default=True)
+@click.option("--title", required=True, help="Short title, up to 160 characters.")
+@click.option(
+    "--body", required=True, help="Notes up to 12000 characters. Pass - to read standard input."
+)
+@click.pass_obj
+def add(sources: tuple[str, ...], kind: str, title: str, body: str) -> None:
+    """Create a local note for the selected sources."""
+    store = _store(sources, adding=True)
+    if body == "-":
+        body = click.get_text_stream("stdin").read(12001)
+    _render(store.add(kind=kind, title=title, body=body, sources=tuple(store.sources or ())))
+
+
+@incidents_command.command("search")
+@click.argument("query", required=False, default="")
+@click.option("--kind", type=click.Choice(KINDS), help="Optional entry type. All types by default.")
+@click.option(
+    "--confirmed", is_flag=True, help="Only operator-confirmed incidents. Off by default."
+)
+@click.option("--limit", type=click.IntRange(1, 50), default=10, show_default=True)
+@click.pass_obj
+def search(
+    sources: tuple[str, ...], query: str, kind: str | None, confirmed: bool, limit: int
+) -> None:
+    """Find literal text or list recent entries when QUERY is omitted."""
+    entries = _store(sources).search(query, kind=kind, confirmed=confirmed, limit=limit)
+    if is_json_output():
+        click.echo(
+            json.dumps(
+                [
+                    {
+                        "id": e.id,
+                        "kind": e.kind,
+                        "title": e.title,
+                        "created_utc": e.created_utc,
+                        "sources": e.sources,
+                        "origin": e.origin,
+                        "confirmed_utc": e.confirmed_utc,
+                    }
+                    for e in entries
+                ],
+                ensure_ascii=False,
+            )
+        )
+        return
+    if not entries:
+        click.echo("No matching entries.")
+    for entry in entries:
+        click.echo()
+        _render(entry)
+
+
+@incidents_command.command("show")
+@click.argument("entry_id")
+@click.pass_obj
+def show(sources: tuple[str, ...], entry_id: str) -> None:
+    """Read one entry by exact ID."""
+    _render(_store(sources).get(entry_id), full=True)
+
+
+@incidents_command.command("confirm")
+@click.argument("entry_id")
+@click.option("--cause", required=True, help="Verified cause, up to 1000 characters.")
+@click.option("--remediation", help="Optional successful fix, up to 2000 characters.")
+@click.pass_obj
+def confirm(sources: tuple[str, ...], entry_id: str, cause: str, remediation: str | None) -> None:
+    """Record a verified outcome once, after independent operator review."""
+    _render(_store(sources).confirm(entry_id, cause, remediation), full=True)
+
+
+@incidents_command.command("forget")
+@click.argument("entry_id")
+@click.option(
+    "--yes", is_flag=True, required=True, help="Permanently remove only this local entry."
+)
+@click.pass_obj
+def forget(sources: tuple[str, ...], entry_id: str, yes: bool) -> None:
+    """Delete one exact local entry with explicit confirmation."""
+    if not yes:
+        raise IncidentError("Supply --yes to remove this record.")
+    _store(sources).forget(entry_id)
+    click.echo(json.dumps({"forgotten": entry_id}) if is_json_output() else f"Removed {entry_id}")

@@ -43,6 +43,8 @@ class Policy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     enabled: bool = True
     dependency_map: bool = True
+    incident_memory: bool = True
+    memory_recall: bool = True
     history_enabled: bool = True
     history_periods: list[Literal["day", "week"]] = Field(
         default_factory=lambda: list[Literal["day", "week"]](("day", "week"))
@@ -55,6 +57,22 @@ class Policy(BaseModel):
     max_reads: int = Field(default=16, ge=1, le=16)
     max_minutes: int = Field(default=1440, ge=1, le=1440)
     max_correlation_seconds: int = Field(default=300, ge=0, le=3600)
+
+
+def memory_sources(policy: Policy, requested: tuple[str, ...]) -> tuple[str, ...] | None:
+    """Apply the same canonical source names to local history without contacting connectors."""
+    if not policy.enabled or not policy.incident_memory:
+        raise ScopeError("Incident memory disabled by investigation.toml.")
+    if policy.require_source and not requested:
+        raise ScopeError("Provide --source before the incidents subcommand.")
+    permitted = (
+        None if policy.allowed_sources is None else {_selector(s) for s in policy.allowed_sources}
+    )
+    selected = {_selector(s) for s in requested}
+    if permitted is not None and not selected <= permitted:
+        raise ScopeError("Requested memory source is not permitted.")
+    effective = selected or permitted
+    return tuple(sorted(effective)) if effective is not None else None
 
 
 def load_policy() -> Policy:

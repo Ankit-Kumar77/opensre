@@ -28,6 +28,11 @@ class CommandSpec:
 # the real Click object and fails if these drift.
 COMMAND_SPECS: tuple[CommandSpec, ...] = (
     CommandSpec(
+        "incidents",
+        "Manage local incident history and operator knowledge.",
+        "surfaces.cli.commands.incidents:incidents_command",
+    ),
+    CommandSpec(
         "investigate",
         "Investigate an incident with read-only diagnostics and cited findings.",
         "surfaces.cli.commands.investigate:investigate_command",

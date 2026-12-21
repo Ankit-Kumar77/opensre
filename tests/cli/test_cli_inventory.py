@@ -25,6 +25,7 @@ EXPECTED_VISIBLE_COMMANDS = frozenset(
         "guardrails",
         "health",
         "integrations",
+        "incidents",
         "investigate",
         "messaging",
         "onboard",
