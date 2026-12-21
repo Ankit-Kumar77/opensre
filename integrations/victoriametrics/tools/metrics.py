@@ -5,6 +5,7 @@ from core.tool import BaseTool, EvidenceType, SideEffectLevel
 from integrations.metrics_endpoint import MetricsEndpoint
 from integrations.victoriametrics.client import (
     DISCOVERY_LABELS,
+    RangeWindow,
     VictoriaMetricsClient,
     VictoriaMetricsLookup,
 )
@@ -62,7 +63,11 @@ class VictoriaMetricsRangeTool(BaseTool):
                 "available": False,
                 "error": "Configure VictoriaMetrics first.",
             }
-        return {"source": self.source, **VictoriaMetricsClient(endpoint).read(query, minutes)}
+        window = _kwargs.get("history_window")
+        client = VictoriaMetricsClient(
+            endpoint, window=window if isinstance(window, RangeWindow) else None
+        )
+        return {"source": self.source, **client.read(query, minutes)}
 
 
 victoriametrics_query_range = VictoriaMetricsRangeTool()

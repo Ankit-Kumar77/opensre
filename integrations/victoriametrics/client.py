@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -11,8 +12,33 @@ from integrations.metrics_endpoint import MetricsClient, MetricsEndpoint, metric
 from integrations.probes import ProbeResult
 
 
+@dataclass(slots=True)
+class RangeWindow:
+    """One host-selected read. Keep full labels private for exact series matching."""
+
+    end: int
+    count: int = field(default=0, init=False)
+    _labels: dict[str, str] | None = field(default=None, init=False, repr=False)
+
+    def identify(self, series: list[Any]) -> None:
+        self.count = len(series)
+        self._labels = None
+        if self.count == 1:
+            labels = series[0]["metric"]
+            if not isinstance(labels, dict) or not all(isinstance(v, str) for v in labels.values()):
+                raise ValueError("Invalid series identity.")
+            self._labels = labels
+
+    def matches(self, other: RangeWindow) -> bool:
+        return self._labels is not None and self._labels == other._labels
+
+
 class VictoriaMetricsClient(MetricsClient):
     path = "/api/v1/query_range"
+
+    def __init__(self, endpoint: MetricsEndpoint, *, window: RangeWindow | None = None) -> None:
+        super().__init__(endpoint)
+        self.window = window
 
     def collect(self, metric: str = "", minutes: int = 30) -> dict[str, Any]:
         if (
@@ -22,7 +48,7 @@ class VictoriaMetricsClient(MetricsClient):
             or not 1 <= minutes <= 1440
         ):
             raise ValueError("Provide a query and a range of 1 to 1440 minutes.")
-        end = int(datetime.now(UTC).timestamp())
+        end = self.window.end if self.window else int(datetime.now(UTC).timestamp())
         start = end - minutes * 60
         step = max(60, minutes * 2)
         payload = json.loads(
@@ -42,6 +68,8 @@ class VictoriaMetricsClient(MetricsClient):
         series = payload["data"]["result"]
         if not isinstance(series, list):
             raise ValueError("Invalid matrix.")
+        if self.window:
+            self.window.identify(series)
         rows = []
         truncated = len(series) > 10
         for item in series[:10]:

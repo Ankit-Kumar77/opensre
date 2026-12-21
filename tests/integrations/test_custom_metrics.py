@@ -140,3 +140,35 @@ def test_fail_closed(monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
     )
     result = MetricsClient(config).read()
     assert not result["available"] and "sensitive" not in str(result) + repr(config)
+
+
+def test_anchored_history_preserves_hidden_label_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from integrations.victoriametrics import RangeWindow
+    from integrations.victoriametrics.client import VictoriaMetricsClient
+
+    expected = 1767225600
+    replica = "private-a"
+
+    def fetch(_self: MetricsEndpoint, path: str, params: dict[str, str] | None = None) -> bytes:
+        assert path == "/api/v1/query_range" and params and int(params["end"]) == expected
+        assert int(params["start"]) == expected - 3600 and params["step"] == "120"
+        row = {"metric": {"__name__": "up", "secret": replica}, "values": [[expected, "1"]]}
+        return json.dumps(
+            {"status": "success", "data": {"resultType": "matrix", "result": [row]}}
+        ).encode()
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    endpoint = MetricsEndpoint.parse({"base_url": "https://metrics.invalid"})
+    current = RangeWindow(expected)
+    result = VictoriaMetricsClient(endpoint, window=current).read("up", 60)
+    assert result["available"] and "private-a" not in str(result) + repr(current)
+    expected -= 86400
+    old = RangeWindow(expected)
+    VictoriaMetricsClient(endpoint, window=old).read("up", 60)
+    assert old.matches(current)
+    replica = "private-b"
+    changed = RangeWindow(expected)
+    VictoriaMetricsClient(endpoint, window=changed).read("up", 60)
+    assert not changed.matches(current)
+    tool = get_registered_tool("victoriametrics_query_range")
+    assert tool and tool.validate_public_input({"query": "up", "history_window": {"end": expected}})
