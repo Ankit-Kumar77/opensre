@@ -63,6 +63,42 @@ from infrastructure.process.runtime_flags import is_json_output
     help="Maximum gap for automatic cross-source links in seconds. Defaults to the policy limit (300 unless configured). Use 0 for events only.",
 )
 @click.option(
+    "--history-query",
+    metavar="METRICSQL",
+    help="Optional single-series VictoriaMetrics expression. No historical reads by default.",
+)
+@click.option(
+    "--compare",
+    type=click.Choice(["day", "week"]),
+    multiple=True,
+    help="Compare the same UTC window 1 or 7 days earlier. Repeat for both. Each uses one read. Default is no comparison.",
+)
+@click.option(
+    "--memory", is_flag=True, help="Check a memory gauge for sustained growth. Off by default."
+)
+@click.option(
+    "--capacity-limit",
+    type=float,
+    metavar="UNITS",
+    help="Optional positive upper threshold in the gauge's units.",
+)
+@click.option(
+    "--change-at",
+    metavar="TIMESTAMP",
+    help="Optional offset-aware change time inside the incident window. Compare before and after medians.",
+)
+@click.option(
+    "--slo-target",
+    type=float,
+    metavar="PERCENT",
+    help="Optional time-based objective between 0 and 100. Query success fractions from 0 to 1.",
+)
+@click.option(
+    "--history-only",
+    is_flag=True,
+    help="Run only --history-query and requested comparisons without an incident description or model. Off by default.",
+)
+@click.option(
     "--minutes",
     type=click.IntRange(1, 1440),
     default=30,
@@ -72,6 +108,13 @@ from infrastructure.process.runtime_flags import is_json_output
 def investigate_command(
     incident: str | None,
     minutes: int,
+    history_query: str | None,
+    compare: tuple[str, ...],
+    memory: bool,
+    capacity_limit: float | None,
+    change_at: str | None,
+    slo_target: float | None,
+    history_only: bool,
     correlate_within: int | None,
     no_dependency_map: bool,
     dependency_focus: str | None,
@@ -86,10 +129,16 @@ def investigate_command(
     from config.local_env import bootstrap_opensre_env_once
     from infrastructure.harness_providers.integration_resolution import resolve_integrations
     from surfaces.cli.investigation.output import confirm_read, render_report
-    from surfaces.cli.investigation.scope import Options, ScopeError
+    from surfaces.cli.investigation.scope import HistoryOptions, Options, ScopeError
     from surfaces.cli.investigation.service import investigate
 
-    if not list_sources and not (incident or "").strip():
+    if history_query is not None and not history_query.strip():
+        raise click.UsageError("Supply a nonempty --history-query.")
+    if history_only and (incident is not None or dependency_focus is not None or list_sources):
+        raise click.UsageError(
+            "Omit the incident, --dependency-focus and --list-sources with --history-only."
+        )
+    if not list_sources and not history_only and not (incident or "").strip():
         raise click.UsageError("Provide a nonempty incident description or use --list-sources.")
     if list_sources and incident is not None:
         raise click.UsageError("Omit the incident when previewing sources.")
@@ -101,6 +150,15 @@ def investigate_command(
             resolve_integrations,
             options=Options(
                 sources=sources,
+                history=HistoryOptions(
+                    query=history_query or "",
+                    compare=compare,
+                    memory=memory,
+                    capacity_limit=capacity_limit,
+                    change_at=change_at,
+                    slo_target=slo_target,
+                    only=history_only,
+                ),
                 exclude=excluded,
                 max_reads=max_reads,
                 correlate_within=correlate_within,

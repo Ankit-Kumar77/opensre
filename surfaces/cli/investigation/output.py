@@ -7,6 +7,7 @@ from typing import Any
 import click
 
 from surfaces.cli.investigation.dependency_output import render_dependencies
+from surfaces.cli.investigation.history_output import render_history
 
 
 def confirm_read(source: str, tool: str, arguments: str) -> bool:
@@ -75,6 +76,13 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
             if report["dependency_map"]
             else "Dependency mapping disabled"
         )
+        if report["history_enabled"]:
+            click.echo(
+                "History comparisons permitted / "
+                + (", ".join(report["history_periods"]) or "current window only")
+            )
+        else:
+            click.echo("Explicit history disabled")
         if report["require_source"]:
             click.echo("Explicit --source required.")
         if report["confirm_reads"]:
@@ -94,15 +102,19 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
         click.echo(f"Denied / {denial['source']} / {denial['tool']}")
     if report.get("message"):
         click.echo(report["message"])
+    if report.get("history"):
+        render_history(report["history"])
     for section, body in report["assessment"].items():
         heading = (
             "Timeline assessment" if section == "timeline" else section.replace("_", " ").title()
         )
         click.echo(f"\n{heading}\n{body}")
-    if report.get("timeline") and report["evidence"]:
+    if report.get("timeline") and report["evidence"] and not report.get("history_only"):
         _timeline(report["timeline"])
-    if report.get("dependency_map") and (
-        report["evidence"] or report["dependency_map"].get("focus")
+    if (
+        not report.get("history_only")
+        and report.get("dependency_map")
+        and (report["evidence"] or report["dependency_map"].get("focus"))
     ):
         render_dependencies(report["dependency_map"])
     if report.get("hypotheses"):

@@ -148,6 +148,7 @@ def investigate(
             history = analyze(options.history, scope, history_tool, ledger, end, minutes)
             report["history"] = history
             if options.history.only:
+                report["history_only"] = True
                 if history["status"] != "insufficient":
                     report["status"] = "reported"
                 else:

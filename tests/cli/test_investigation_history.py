@@ -160,3 +160,41 @@ def test_no_invented_baselines(
         assert history["status"] == "insufficient" and len(requests_made) == 1
         assert not history["comparisons"] and "trend" not in history["current"]
     assert "private" not in str(report)
+
+
+def test_cli_history_only_and_invalid_inputs(
+    monkeypatch: pytest.MonkeyPatch, requests_made: list[int]
+) -> None:
+    from click.testing import CliRunner
+
+    from infrastructure.harness_providers import integration_resolution
+    from surfaces.cli.commands import investigate as command
+
+    monkeypatch.setattr(integration_resolution, "resolve_integrations", lambda: CATALOG)
+    monkeypatch.setattr(command, "is_json_output", lambda: True)
+    runner = CliRunner()
+    args = ["--history-only", "--history-query", QUERY, "--source", "victoriametrics"]
+    for bad in [
+        ["--history-only"],
+        [*args, "ignored"],
+        [*args, "--compare", "day", "--compare", "day"],
+        [*args, "--memory", "--slo-target", "99.9"],
+        [*args, "--minutes", "2"],
+    ]:
+        assert runner.invoke(command.investigate_command, bad).exit_code == 2
+    assert not requests_made
+    result = runner.invoke(
+        command.investigate_command, [*args, "--compare", "day", "--compare", "week"]
+    )
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.output)
+    assert report["history_only"] and report["reads_used"] == 3
+    assert report["history"]["current"]["samples"] == 31 and "internal-job" not in result.output
+    monkeypatch.setattr(command, "is_json_output", lambda: False)
+    result = runner.invoke(
+        command.investigate_command,
+        [*args, "--memory", "--capacity-limit", "200", "--compare", "day"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "Possible leak" in result.output and "hours remaining" in result.output
+    assert "Previous day [E2]" in result.output and "Observed events" not in result.output

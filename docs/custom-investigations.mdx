@@ -18,7 +18,37 @@ uv run --frozen opensre investigate --minutes 45 "Why are checkout pods restarti
 uv run --frozen opensre --json investigate "What could explain the rise in checkout latency?"
 ```
 
-The incident description is required except for source preview. The optional `--minutes` lookback defaults to 30 and accepts 1 through 1440. The requested UTC window ends when the investigation starts. Relative queries may end slightly later as tools run. Some sources expose only their current state or recent observations.
+The incident description is required except for source preview or `--history-only`. The optional `--minutes` lookback defaults to 30 and accepts 1 through 1440. The requested UTC window ends when the investigation starts. Relative queries may end slightly later as tools run. Some sources expose only their current state or recent observations.
+
+## Historical analysis and anomaly detection
+
+Configure a read-only VictoriaMetrics integration and check `investigate --list-sources`. Use the exact selector, including an instance suffix when present. No automatic baseline reads occur by default. Current database and collector snapshots cannot supply historical samples.
+
+Use `--history-only` for a calculation without a model or incident description. For a model-led investigation, omit that switch and include the incident description. Replace these example expressions with metrics and labels from your deployment. The query must produce **one** series with a consistent identity across windows. Aggregate only resources you intend to compare.
+
+```bash
+uv run --frozen opensre investigate --source victoriametrics --minutes 60 --history-only --history-query 'avg(checkout_cpu_usage_ratio)' --compare day --compare week
+uv run --frozen opensre investigate --source victoriametrics --minutes 360 --history-query 'max(checkout_process_resident_memory_bytes)' --memory --capacity-limit 8589934592 --compare day "Is checkout memory growing with traffic or showing possible retention?"
+uv run --frozen opensre --json investigate --source victoriametrics --history-only --minutes 30 --history-query 'avg(checkout_success_fraction_1m)' --slo-target 99.9
+```
+
+### Choose windows and protect access
+
+- `--history-query` requires a MetricsQL expression of 1 to 2048 characters. Keep credentials and sensitive labels out of commands, shell history and query logs. The historical report omits the expression. Name the metric, units and affected resource in the incident description when asking the model to interpret it.
+- `--minutes` defaults to 30. Use 5 to 1440 minutes, or at least 8 for `--memory`, subject to policy. Optional `--compare day` and `--compare week` shift the same UTC window back exactly 24 hours or seven days. Local time changes can affect comparisons. Each period can be requested once.
+- The current window costs one read. Each comparison costs one additional read. Reserve additional reads for the model to test explanations. With `--confirm-reads`, review each query and its UTC window independently. If the current series is unusable, comparisons stop. A denied comparison does not block another permitted period.
+- The `victoriametrics_query_range` tool must be permitted. Optional top-level `investigation.toml` settings default to `history_enabled = true` and `history_periods = ["day", "week"]`. Set `history_periods = []` for current-window calculations only or `history_enabled = false` to disable this feature. Put these settings before any named TOML table. These control the explicit history workflow. MetricsQL itself can reference other periods. Enforce data access at the backend and restrict tools separately.
+- With `--json`, check `history.status`, `current` and `comparisons`. Each completed read references its evidence ID. `partial` means at least one requested comparison failed. `insufficient` means the current window could not be analyzed. Check the window status for permission failures, changed series labels, multiple series or missing points. Previous windows stay out of the incident timeline and cannot establish a current cause.
+
+### Interpret the numbers
+
+Expect one sample per minute up to 30 minutes, then 30 equal intervals per window. Calculations require every timestamp on the grid, with at most 31 points. Use gauges or precomputed rates, since raw counters and resets can produce misleading trends.
+
+- Compare current and earlier medians. The baseline band extends three scaled median absolute deviations from the earlier median, with a floor of 10% of its magnitude. The scale factor is 1.4826. The report distinguishes a shifted median from individual outliers. A zero baseline has no percentage change. One or two previous windows do not establish seasonality or prove a recurring incident.
+- To compare before and after a known rollout, add `--change-at` with an offset-aware timestamp inside the current window, such as `2026-01-01T12:15:00Z` replaced with the actual time. At least three samples must fall on each side. The comparison alone cannot establish causation.
+- Trend uses a least-squares slope per hour. Rising or falling requires a fit of at least 0.8 R-squared. `--memory` flags possible retention when a rising gauge also has increasing minimums across three consecutive parts of the window. Check restarts, garbage collection and traffic before diagnosing a leak.
+- `--capacity-limit` takes a positive upper threshold in the same units as a nonnegative usage gauge. Use consumed capacity, not free space. Estimated hours remaining assume the fitted growth continues from the latest sample. Long extrapolations are especially uncertain.
+- `--slo-target` takes a percentage strictly between 0 and 100. Supply a success fraction between 0 and 1 for each equal time slice ending at its timestamp. Match the query interval to the sampling step. The first point is a boundary and is excluded. Burn rate divides the mean failure fraction by the permitted failure fraction. A rate of 2x spends budget twice as fast as the target allows. The recent window covers the last sixth of the intervals rounded down, with at least two intervals. This is a time-weighted check on demand. It does not weight by request volume, calculate remaining monthly budget or run a background alert. Use a separate query for memory or capacity.
 
 ## Control the investigation
 
@@ -142,7 +172,7 @@ The command prints the summary, timeline, impact, probable cause, alternatives, 
 - `empty` means no supported observations were returned. `unavailable` means the read failed or the output was withheld. Neither establishes that a service is healthy.
 - The CLI checks citation IDs against observed or partial results. It cannot establish that the model interpreted a result correctly. Confirm the diagnosis independently.
 
-With `--json`, inspect `status`, `assessment` and `evidence`. Exit code 0 means a cited summary was returned, 1 indicates an execution or configuration error, and 2 indicates an inconclusive investigation or invalid arguments. A cited summary can still leave the cause unknown.
+With `--json`, inspect `status`, `assessment` and `evidence`. Exit code 0 means a cited summary was returned or a history-only run analyzed the current window, 1 indicates an execution or configuration error, and 2 indicates an inconclusive investigation or invalid arguments. A cited summary can still leave the cause unknown.
 
 The model receives your question and selected diagnostic data. Secret filtering and configured guardrails reduce exposure, but free-form log lines can contain sensitive information. Use a trusted model and review reports before sharing. To save a report, redirect JSON output to a protected location outside the repository.
 
