@@ -22,7 +22,7 @@ The incident description is required except for source preview or `--history-onl
 
 ## Incident memory and knowledge base
 
-Saving and recall are opt-in. The `incidents` commands work locally without connecting to a diagnostic service or calling a model. They use a separate SQLite file at `$OPENSRE_HOME/incident-memory/incidents.sqlite3` (normally `~/.opensre-custom/incident-memory/incidents.sqlite3` in a terminal). Incident records are separate from chat memory and the session sync directory. Use a different home for each trust boundary. Limit file access to authorized operators and protect backups. **The database is plaintext.**
+Saving and recall are opt-in. The `incidents` commands other than `watch` work locally without connecting to a diagnostic service or calling a model. They use a separate SQLite file at `$OPENSRE_HOME/incident-memory/incidents.sqlite3` (normally `~/.opensre-custom/incident-memory/incidents.sqlite3` in a terminal). Incident records are separate from chat memory and the session sync directory. Use a different home for each trust boundary. Limit file access to authorized operators and protect backups. **The database is plaintext.**
 
 ### Save and review an incident
 
@@ -60,6 +60,67 @@ uv run --frozen opensre investigate --source kubernetes --recall ENTRY_ID --conf
 - Use up to three distinct `--recall` IDs. Each uses one read. Reserve at least one additional read for current evidence plus any historical comparisons. `--confirm-reads` prompts separately for every recall. Denying one stops the investigation before sending notes. Neither recall nor saving is available with `--list-sources` or `--history-only`. The existing `--memory` flag analyzes a memory usage gauge.
 - Local access respects `allowed_sources`, `allowed_tools`, `require_source` and `enabled` in `investigation.toml`. A record spanning multiple sources requires access to all of them. Recall also checks the current run's selected sources and tools. To keep local history but prohibit model recall, set `memory_recall = false`. Set `incident_memory = false` to disable both local commands and investigation memory. Both switches default to true and belong at the top level before any TOML table. Preview effective settings with `investigate --list-sources`.
 - Entries remain until explicitly removed. `incidents forget ENTRY_ID --yes` removes only that local entry. It cannot erase separate reports, later summaries, backups or information already sent to a model. To correct a confirmed record, review the replacement first and remove the stale record by its exact ID.
+
+## Automatic investigations from Alertmanager
+
+The watcher runs only while you run `incidents watch`. It listens on IPv4 loopback, accepts authenticated Alertmanager webhooks and processes one group at a time. It never confirms a diagnosis, recalls previous notes or executes a fix. The interactive shell inbox is separate. Use a different port for each listener.
+
+### Choose what can run
+
+1. Use a dedicated OpenSRE home and read-only connector credentials. Run `uv run --frozen opensre investigate --list-sources` to find exact source selectors and diagnostic tool names. Match the connector's permissions to the infrastructure that produces the alerts. A label filter controls admission only. It cannot restrict what a credential can read.
+2. Provision a long random ASCII bearer token without whitespace through your secret manager. Supply it to the watcher in `OPENSRE_ALERT_LISTENER_TOKEN` and to the sender as a protected credentials file. Anyone with that token and loopback access can initiate model and diagnostic work. Keep it out of command history, URLs and source control.
+3. Validate the plan below, replacing the sample cluster, tools, source and port with your own. `--check` validates local selections and the presence of required settings. It does not bind a port, contact a diagnostic endpoint, test the model, send a message or verify database writability.
+
+```bash
+uv run --frozen opensre incidents --source kubernetes watch --match cluster=prod --match severity=critical --tool kubernetes_list_pods --tool kubernetes_get_events --port 9099 --check
+```
+
+Remove `--check` to start the watcher. Press Ctrl+C to stop. Use `uv run --frozen opensre --json incidents ...` for one JSON object per event.
+
+- Supply at least one `--source` **before** `watch` and at least one `--tool` and `--match KEY=VALUE` after it. Repeat them to select multiple tools and sources or require all matches. Use one instance per connector. `--port` is required (1024 through 65535).
+- `--minutes` defaults to 30 (1 through 1440). The window ends at investigation time. `--max-reads` defaults to 4 (1 through 16). `--cooldown` defaults to 30 seconds between a completed run and the next group (5 through 300). These limits apply per watcher. Model and connector requests can incur charges.
+- `investigation.toml` continues to restrict tools, sources, read budgets and time windows. Disabled investigations or incident memory and required interactive confirmation block the watcher. Changes apply to subsequent runs. Stop the watcher before rotating destinations, tokens or integrations. Use a tool-capable API or Ollama model. External CLI agents cannot run unattended investigations.
+
+### Deliver alerts
+
+Configure an [Alertmanager webhook receiver](https://prometheus.io/docs/alerting/latest/configuration/#webhook_config) on the same host and network namespace. Route only selected alerts to it. Set the credentials file path to the location of the provisioned token. Do not expose the listener directly to other hosts.
+
+```yaml
+receivers:
+  - name: opensre-local
+    webhook_configs:
+      - url: http://127.0.0.1:9099/alerts
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /path/to/managed/token
+```
+
+`GET /healthz` checks the HTTP listener only. `POST /alerts` accepts one complete JSON object containing 1 through 128 alerts, at most 1 MiB in total. For example, this body exercises the sample filters and can trigger a real investigation on a running watcher.
+
+```json
+{"alerts":[{"status":"firing","startsAt":"2026-06-01T12:00:00Z","labels":{"alertname":"PodRestarts","cluster":"prod","namespace":"checkout","severity":"critical"}}]}
+```
+
+Each matching alert needs a `firing` or `resolved` status, a timezone-qualified `startsAt` and `labels.alertname`. Filters are case-sensitive. Grouping uses `alertname`, `cluster`, `environment`, `namespace`, `service`, `job` and `severity` when present. Use identifiers up to 80 characters beginning with an ASCII letter, digit or underscore. Subsequent characters can also include dots, colons and hyphens. Keep secrets out of labels. Only these dimensions, the earliest onset and group size enter the alert prompt. The configured model also receives the results of permitted reads. Annotations and webhook URLs stay out.
+
+### Review outcomes and retries
+
+A successful HTTP response (202) counts newly queued firing episodes. Zero can mean filtered, resolved or already seen. Invalid or truncated batches are rejected (400), invalid credentials return 401, oversized bodies return 413 and unavailable storage or capacity returns 503. Admission does not guarantee a report.
+
+- The watcher combines matching episodes for at least five seconds. A resolution cancels pending work for the same label set and start time. It cannot interrupt an active investigation. A new onset or changed label set is a new episode.
+- The local incident database holds up to 256 pending episodes and 8192 total queue records across watchers. Pending records contain group labels and onset. They resume under the same sources, tools, matches, port, read budget, lookback and notification choices. They expire after ten minutes or the lookback, whichever is shorter. Allow for cooldown and slow reads when sizing the workload.
+- Dispatch clears the queued labels and onset. Hashed receipts suppress retries for 24 hours from admission, including after an interrupted or failed investigation. Expired records are cleaned during queue activity. An idle or stopped watcher can leave data on disk. Duplicate suppression is local to this database and selection. An earlier checkout that only reads version 1 incident history cannot read the upgraded database.
+- Watch for `reported` with `save` set to `saved` and an `incident_id`. Run `uv run --frozen opensre incidents search "Alertmanager"` and `uv run --frozen opensre incidents show ENTRY_ID` with any required source flags. Review the citations before acting. Inconclusive and failed runs do not create incident notes. For those, expired work or interrupted runs, use `investigate` manually. Keep normal on-call alerting active.
+
+### Optional notifications
+
+Delivery is off by default. Add `--notify slack` or `--notify email` to the watcher, or repeat for both. Preflight requires a single default integration per selected channel. Check its destination before starting. The watcher pins destinations at startup and sends only a local report ID, counts and a review command after saving. It never publishes the report body. The recipient needs separate access to the same incident database.
+
+- Slack uses the configured incoming webhook (`SLACK_WEBHOOK_URL`). The watcher rejects redirects.
+- Email uses the configured SMTP host, sender and default recipient (`SMTP_HOST`, `SMTP_FROM_ADDRESS` and `SMTP_DEFAULT_TO`). Set `SMTP_SECURITY` to `starttls` (default) or `ssl` and `SMTP_PORT` to the server port (default 587). Supply `SMTP_USERNAME` and `SMTP_PASSWORD` together if required. The server certificate must be trusted.
+- Check the `notifications` event for each delivery result. Failed delivery leaves the report saved and does not trigger a retry or another investigation.
 
 ## Historical analysis and anomaly detection
 
