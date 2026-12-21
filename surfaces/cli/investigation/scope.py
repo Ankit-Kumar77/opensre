@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from config.constants.paths import opensre_home
 from core.domain.correlation.dependency_graph import resource
 from core.tool import RegisteredTool
+from surfaces.cli.investigation.service_bindings import valid_binding
 from surfaces.cli.investigation.tools import DIAGNOSTICS, diagnostic_tools
 
 Catalog = dict[str, Any] | Callable[[], dict[str, Any]]
@@ -42,6 +43,7 @@ class Policy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     enabled: bool = True
     dependency_map: bool = True
+    service_bindings: dict[str, str] = Field(default_factory=dict, max_length=32)
     require_source: bool = False
     confirm_reads: bool = False
     allowed_sources: list[str] | None = None
@@ -66,6 +68,11 @@ def load_policy() -> Policy:
         ) from exc
     if policy.allowed_tools is not None and set(policy.allowed_tools) - DIAGNOSTICS.keys():
         raise ScopeError("Unknown diagnostic tool in investigation.toml.")
+    for trace, target in policy.service_bindings.items():
+        if not valid_binding(trace, target, _selector):
+            raise ScopeError(
+                "Invalid service_bindings. Map exact trace service IDs to Kubernetes Service IDs."
+            )
     return policy
 
 

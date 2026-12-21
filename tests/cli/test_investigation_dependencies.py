@@ -288,3 +288,78 @@ def test_cli_mapping_controls_fail_before_model(
     (tmp_path / "investigation.toml").write_text("dependency_map=false")
     result = runner.invoke(investigate_command, ["Map cart", "--dependency-focus", node])
     assert result.exit_code == 2 and "mapping enabled" in result.output
+
+
+@pytest.mark.parametrize("trace_first", [True, False])
+def test_explicit_binding_requires_both_scoped_endpoints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, trace_first: bool
+) -> None:
+    monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
+    source = "tempo:live/-/service/cart"
+    target = "kubernetes:live/blue/service/cart"
+    policy = tmp_path / "investigation.toml"
+    policy.write_text(
+        f'[service_bindings]\n"{source}" = "{target}"\n"tempo:private/-/service/cart" = "{target}"'
+    )
+    mapping = DependencyMap(NOW, NOW, scope.load_policy().service_bindings)
+    spans = [
+        {
+            "kind": 3,
+            "service_name": "cart",
+            "trace_id": "a" * 32,
+            "span_id": "b" * 16,
+            "start_time_unix_nano": "1767225600000000000",
+        },
+        {
+            "kind": 2,
+            "service_name": "inventory",
+            "trace_id": "a" * 32,
+            "span_id": "c" * 16,
+            "parent_span_id": "b" * 16,
+            "start_time_unix_nano": "1767225600000000000",
+        },
+    ]
+    reads = [
+        ("query_tempo", "tempo:live", {"spans": spans}),
+        (
+            "kubernetes_list_services",
+            "kubernetes:live",
+            {"services": [{"namespace": "blue", "name": "cart", "selector": {"app": "store"}}]},
+        ),
+        (
+            "kubernetes_list_pods",
+            "kubernetes:live",
+            {
+                "pods": [
+                    {
+                        "namespace": "blue",
+                        "name": "cart-0",
+                        "labels": {"app": "store"},
+                        "node_name": "host",
+                    }
+                ]
+            },
+        ),
+    ]
+    if not trace_first:
+        reads.reverse()
+    plain = DependencyMap(NOW, NOW)
+    for index, (tool, owner, data) in enumerate(reads, 1):
+        record = {"tool": tool, "source": owner, "status": "observed", "id": f"E{index}"}
+        payload = json.dumps(data)
+        edges = mapping.observe(record, payload)
+        plain.observe(record, payload)
+        assert "private" not in str(mapping.report())
+        assert any(e["relation"] == "operator_binding" for e in edges) == (index == 3)
+    assert not any(e["relation"] == "operator_binding" for e in plain.report()["edges"])
+    report = mapping.report(source)
+    edge = next(e for e in report["edges"] if e["relation"] == "operator_binding")
+    assert (
+        edge["from"] == source
+        and edge["to"] == target
+        and set(edge["evidence"]) == {"E1", "E2", "E3"}
+    )
+    assert report["focus"]["dependencies"][-1]["node"] == "kubernetes:live/-/node/host"
+    policy.write_text(f'[service_bindings]\n"{target}" = "{source}"')
+    with pytest.raises(scope.ScopeError):
+        scope.select_scope({}, NOW, 30, scope.Options())
