@@ -20,6 +20,47 @@ uv run --frozen opensre --json investigate "What could explain the rise in check
 
 The incident description is required except for source preview or `--history-only`. The optional `--minutes` lookback defaults to 30 and accepts 1 through 1440. The requested UTC window ends when the investigation starts. Relative queries may end slightly later as tools run. Some sources expose only their current state or recent observations.
 
+## Incident memory and knowledge base
+
+Saving and recall are opt-in. The `incidents` commands work locally without connecting to a diagnostic service or calling a model. They use a separate SQLite file at `$OPENSRE_HOME/incident-memory/incidents.sqlite3` (normally `~/.opensre-custom/incident-memory/incidents.sqlite3` in a terminal). Incident records are separate from chat memory and the session sync directory. Use a different home for each trust boundary. Limit file access to authorized operators and protect backups. **The database is plaintext.**
+
+### Save and review an incident
+
+```bash
+uv run --frozen opensre investigate --source kubernetes --remember "Checkout rollout stalled" "Why did checkout pods stop becoming ready?"
+uv run --frozen opensre incidents search "checkout"
+uv run --frozen opensre --json incidents show ENTRY_ID
+uv run --frozen opensre incidents confirm ENTRY_ID --cause "Operator verified an incompatible readiness path" --remediation "Restored the verified readiness path and checked ready replicas"
+```
+
+Replace `ENTRY_ID` with the exact 16-character ID returned by the command. Only confirm a cause after independent review. Only include `--remediation` if the fix actually worked. The example text is illustrative. Nothing runs the remediation.
+
+- `--remember TITLE` accepts 1 to 160 characters. A cited investigation saves its UTC window, a bounded summary, impact, uncertainty, any probable cause labeled unconfirmed, diagnostic evidence references and prior context IDs. It omits the original question, raw tool results, raw metric queries and full chat transcript. Generated summaries can still quote sensitive text. Keep secrets out of questions, labels and notes. Filtering cannot recognize every secret.
+- A failed or inconclusive investigation creates no incident. A failed save returns exit code 1 and keeps the investigation in the output. Check `memory.save` and `memory.id` in JSON. A model cannot confirm an entry. Only an operator can use `incidents confirm` on a previously unconfirmed incident or deployment failure. Cause text is required (up to 1000 characters). The successful remediation is optional (up to 2000).
+- `incidents search` with no query lists the latest 10 accessible entries. Supply literal text of up to 256 characters to search titles, notes, causes and fixes. Matching ignores ASCII case. Optional `--kind`, `--confirmed` and `--limit` (1 to 50) narrow the results. Search results omit full notes. Use `incidents show ENTRY_ID` to review the content and `--json` before `incidents` to inspect stored tool and source names.
+
+### Add operator knowledge
+
+```bash
+uv run --frozen opensre incidents --source kubernetes add --kind runbook --title "Checkout readiness" --body "Compare the failing probe path with the last working release."
+uv run --frozen opensre incidents --source kubernetes --source tempo add --kind architecture --title "Checkout routing" --body "Checkout requests pass through the orders service."
+uv run --frozen opensre incidents --source kubernetes search --kind runbook
+```
+
+Use an exact source selector from `investigate --list-sources`, including any instance suffix. Put `--source` **before** the subcommand. Repeat for all relevant sources. Manual entries need a source, title and body. Their source tags are operator declarations. No connector checks the text. The optional kind defaults to `incident` and also accepts `deployment-failure`, `architecture`, `runbook` and `known-issue`. A body can contain up to 12000 characters. To avoid passing note contents in shell history, pipe reviewed plain text to `incidents --source kubernetes add --kind runbook --title "Checkout" --body -`. Supply only text you intend to store.
+
+### Recall selected context
+
+```bash
+uv run --frozen opensre investigate --source kubernetes --recall ENTRY_ID --confirm-reads "Check whether the earlier failure pattern has returned"
+```
+
+**Recall sends the selected content to your configured model**, which may be remote. Review it with `show` first. Recall includes the title, source names, date, kind, origin, the first 2000 characters of each note, and any confirmed outcome. The model receives historical context as untrusted data. The report lists recalled IDs separately from current evidence. Historical references cannot satisfy a fresh evidence check. Saving a new investigation preserves source and tool restrictions inherited from recalled entries.
+
+- Use up to three distinct `--recall` IDs. Each uses one read. Reserve at least one additional read for current evidence plus any historical comparisons. `--confirm-reads` prompts separately for every recall. Denying one stops the investigation before sending notes. Neither recall nor saving is available with `--list-sources` or `--history-only`. The existing `--memory` flag analyzes a memory usage gauge.
+- Local access respects `allowed_sources`, `allowed_tools`, `require_source` and `enabled` in `investigation.toml`. A record spanning multiple sources requires access to all of them. Recall also checks the current run's selected sources and tools. To keep local history but prohibit model recall, set `memory_recall = false`. Set `incident_memory = false` to disable both local commands and investigation memory. Both switches default to true and belong at the top level before any TOML table. Preview effective settings with `investigate --list-sources`.
+- Entries remain until explicitly removed. `incidents forget ENTRY_ID --yes` removes only that local entry. It cannot erase separate reports, later summaries, backups or information already sent to a model. To correct a confirmed record, review the replacement first and remove the stale record by its exact ID.
+
 ## Historical analysis and anomaly detection
 
 Configure a read-only VictoriaMetrics integration and check `investigate --list-sources`. Use the exact selector, including an instance suffix when present. No automatic baseline reads occur by default. Current database and collector snapshots cannot supply historical samples.
