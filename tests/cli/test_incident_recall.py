@@ -1,0 +1,172 @@
+"""Exercise explicit memory through the real investigation loop with offline transports."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from click.testing import CliRunner
+
+from core.llm.types import AgentLLMResponse, ToolCall
+from integrations.metrics_endpoint import MetricsEndpoint
+from surfaces.cli.commands import investigate as command
+from surfaces.cli.investigation import incident_memory, scope, service
+from surfaces.cli.investigation.scope import Options, ScopeError
+from surfaces.cli.investigation.storage.database import IncidentError
+from surfaces.cli.investigation.storage.entries import Store
+from tests.cli.test_investigate import ScriptedModel
+
+CATALOG = {
+    s: {"base_url": f"https://{s}.invalid", "bearer_token": "private-auth"}
+    for s in ("aerospike", "opentelemetry")
+}
+
+
+@pytest.fixture
+def store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Store:
+    monkeypatch.setattr(incident_memory, "session_home", lambda: tmp_path)
+    monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
+    monkeypatch.setattr(service, "agent_llm_is_cli_backed", lambda: False)
+    monkeypatch.setattr(
+        service, "default_llm_factory", lambda: pytest.fail("unexpected model call")
+    )
+    monkeypatch.setattr(
+        MetricsEndpoint,
+        "fetch",
+        lambda *_: b'aerospike_node_up{cluster="raw-cluster",token="private-raw"} 1\n',
+    )
+    return Store(tmp_path)
+
+
+class Reader(ScriptedModel):
+    def __init__(self, *, read: bool, recall: bool) -> None:
+        self.read = read
+        self.recall = recall
+
+    def invoke(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        system: str | None = None,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> AgentLLMResponse:
+        self.turns += 1
+        assert system and tools
+        if self.turns == 1:
+            text = str(messages)
+            assert ("prior saturation" in text) == self.recall
+            assert (
+                "[E44]" not in text and "private-auth" not in text and "private-secret" not in text
+            )
+            if self.recall and self.read:
+                assert "private-question" in text
+            if self.recall:
+                assert "[previous E44]" in text and "Raised limit" in text
+            if self.read:
+                return AgentLLMResponse("", tool_calls=[ToolCall("1", "aerospike_metrics", {})])
+        return AgentLLMResponse(
+            json.dumps(
+                {"summary": "Node up [E1]", "hypotheses": [], "probable_cause": "stale [E1]"}
+            )
+        )
+
+
+def test_explicit_recall_does_not_replace_evidence_or_relax_scope(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infrastructure.harness_providers import integration_resolution
+
+    monkeypatch.setattr(integration_resolution, "resolve_integrations", lambda: CATALOG)
+    monkeypatch.setattr(command, "is_json_output", lambda: True)
+    entry = store.add(
+        kind="incident",
+        title="Archive",
+        body="prior saturation [E44]\napi_key=private-secret",
+        sources=("opentelemetry",),
+        tools=("opentelemetry_metrics",),
+    )
+    store.confirm(entry.id, "Historical bottleneck", "Raised limit")
+    monkeypatch.setattr(service, "default_llm_factory", lambda: Reader(read=False, recall=True))
+    missing = service.investigate(
+        "Why", 30, CATALOG, options=Options(recall=(entry.id,), remember="No evidence")
+    )
+    assert (
+        missing["status"] == "inconclusive" and not missing["evidence"] and len(store.search()) == 1
+    )
+    monkeypatch.setattr(service, "default_llm_factory", lambda: Reader(read=True, recall=True))
+    result = CliRunner().invoke(
+        command.investigate_command,
+        ["--max-reads", "2", "--remember", "Node check", "--recall", entry.id, "private-question"],
+    )
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.output)
+    assert report["reads_used"] == 2 and len(report["evidence"]) == 1
+    assert report["memory"]["recalled"] == [entry.id]
+    saved = store.get(report["memory"]["id"])
+    assert saved.origin == "investigation" and not saved.cause and not saved.remediation
+    assert (
+        "Node up [E1]" in saved.body
+        and "raw-cluster" not in saved.body
+        and "private-" not in saved.body
+    )
+    assert set(saved.sources) == set(CATALOG)
+    assert set(saved.tools) == {"opentelemetry_metrics", "aerospike_metrics"}
+    assert "prior saturation" not in result.output and "Raised limit" not in result.output
+    with pytest.raises(IncidentError):
+        Store(store.home, frozenset({"aerospike"})).get(saved.id)
+
+
+def test_no_implicit_storage_or_model_recall(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "default_llm_factory", lambda: Reader(read=True, recall=False))
+    report = service.investigate("check", 30, CATALOG)
+    assert report["status"] == "reported" and "memory" not in report
+    assert not (store.home / "incident-memory").exists()
+    store.add(kind="known-issue", title="Alert", body="prior saturation", sources=("aerospike",))
+    report = service.investigate("check", 30, CATALOG)
+    assert report["status"] == "reported" and len(store.search()) == 1
+
+
+def test_recall_policy_and_denials_prevent_provider_access(store: Store) -> None:
+    e = store.add(
+        kind="incident",
+        title="One",
+        body="Restricted",
+        sources=("aerospike",),
+        tools=("aerospike_metrics",),
+    )
+    recall = (e.id,)
+    for option in (
+        Options(recall=recall, max_reads=1),
+        Options(recall=recall, preview=True),
+        Options(recall=recall, exclude=("aerospike",)),
+        Options(recall=recall, tools=("opentelemetry_metrics",)),
+        Options(recall=(e.id, e.id)),
+        Options(recall=("invalid",)),
+        Options(remember="  "),
+    ):
+        with pytest.raises(ScopeError):
+            service.investigate("check", 30, CATALOG, options=option)
+    prompts = []
+
+    def deny(source: str, tool: str, args: str) -> bool:
+        prompts.append((source, tool, json.loads(args)))
+        return False
+
+    with pytest.raises(ScopeError, match="denied"):
+        service.investigate(
+            "check", 30, CATALOG, options=Options(recall=recall, confirm_reads=True), confirm=deny
+        )
+    assert prompts == [("incident-memory", "send_to_model", {"id": e.id})]
+    (store.home / "investigation.toml").write_text("memory_recall=false")
+    with pytest.raises(ScopeError, match="disabled"):
+        service.investigate("check", 30, CATALOG, options=Options(recall=recall))
+
+
+def test_save_failure_keeps_cited_report(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "default_llm_factory", lambda: Reader(read=True, recall=False))
+    (store.home / "incident-memory").write_text("occupied")
+    report = service.investigate("check", 30, CATALOG, options=Options(remember="Check"))
+    assert report["assessment"]["summary"] == "Node up [E1]"
+    assert report["memory"]["save"] == "failed"

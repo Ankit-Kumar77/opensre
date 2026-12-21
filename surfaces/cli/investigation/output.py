@@ -76,6 +76,13 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
             if report["dependency_map"]
             else "Dependency mapping disabled"
         )
+        if report["incident_memory"]:
+            click.echo(
+                "Local incident memory available / model recall "
+                + ("opt-in" if report["memory_recall"] else "disabled")
+            )
+        else:
+            click.echo("Local incident memory disabled")
         if report["history_enabled"]:
             click.echo(
                 "History comparisons permitted / "
@@ -102,6 +109,15 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
         click.echo(f"Denied / {denial['source']} / {denial['tool']}")
     if report.get("message"):
         click.echo(report["message"])
+    if memory := report.get("memory"):
+        if memory["recalled"]:
+            click.echo("Prior context / " + ", ".join(memory["recalled"]))
+        if memory["save"] == "saved":
+            click.echo(f"Saved locally / {memory['id']} / unconfirmed")
+        elif memory["save"] == "failed":
+            click.echo("Could not save incident / " + memory["message"])
+        elif memory["save"] == "skipped":
+            click.echo("Incident not saved. A cited report is required.")
     if report.get("history"):
         render_history(report["history"])
     for section, body in report["assessment"].items():

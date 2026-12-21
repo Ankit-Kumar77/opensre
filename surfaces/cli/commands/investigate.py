@@ -12,6 +12,17 @@ from infrastructure.process.runtime_flags import is_json_output
 @click.command(name="investigate")
 @click.argument("incident", required=False)
 @click.option(
+    "--remember",
+    metavar="TITLE",
+    help="Save a cited summary locally under this title (1 to 160 characters). Off by default.",
+)
+@click.option(
+    "--recall",
+    multiple=True,
+    metavar="ID",
+    help="Send selected past notes to the configured model. Up to three exact IDs, one read each. Off by default.",
+)
+@click.option(
     "--tool",
     "tools",
     multiple=True,
@@ -107,6 +118,8 @@ from infrastructure.process.runtime_flags import is_json_output
 )
 def investigate_command(
     incident: str | None,
+    remember: str | None,
+    recall: tuple[str, ...],
     minutes: int,
     history_query: str | None,
     compare: tuple[str, ...],
@@ -150,6 +163,8 @@ def investigate_command(
             resolve_integrations,
             options=Options(
                 sources=sources,
+                remember=remember,
+                recall=recall,
                 history=HistoryOptions(
                     query=history_query or "",
                     compare=compare,
@@ -187,5 +202,7 @@ def investigate_command(
         click.echo(json.dumps(report, ensure_ascii=False))
     else:
         render_report(report, minutes)
+    if report.get("memory", {}).get("save") == "failed":
+        raise SystemExit(1)
     if report["status"] not in ("reported", "preview"):
         raise SystemExit(1 if report["status"] == "error" else 2)

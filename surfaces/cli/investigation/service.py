@@ -19,7 +19,9 @@ from surfaces.cli.investigation.dependencies import DependencyMap
 from surfaces.cli.investigation.evidence import ConfirmRead, EvidenceLedger, clean
 from surfaces.cli.investigation.history import analyze, prepare
 from surfaces.cli.investigation.hypotheses import Review, document, probable_cause
+from surfaces.cli.investigation.incident_memory import prepare_memory
 from surfaces.cli.investigation.scope import Catalog, Options, ScopeError, select_scope
+from surfaces.cli.investigation.storage.database import IncidentError
 from surfaces.cli.investigation.tools import connector
 
 SECTIONS = (
@@ -87,8 +89,13 @@ def investigate(
     if options.preview and options.history != Options().history:
         raise ScopeError("Omit historical analysis options when listing sources.")
     history_tool = prepare(options.history, scope, end, minutes)
+    if scope.confirm_reads and not options.preview and confirm is None:
+        raise ScopeError("Read confirmation requires an interactive terminal without --json.")
+    memory = prepare_memory(options, scope, confirm)
     if options.preview:
         return {
+            "incident_memory": scope.policy.incident_memory,
+            "memory_recall": scope.policy.incident_memory and scope.policy.memory_recall,
             "status": "preview",
             "history_enabled": scope.policy.history_enabled,
             "history_periods": scope.policy.history_periods if scope.policy.history_enabled else [],
@@ -102,8 +109,6 @@ def investigate(
         }
     timeline = IncidentTimeline(end - timedelta(minutes=minutes), end, scope.correlate_within)
     start = timeline.start.isoformat()
-    if scope.confirm_reads and confirm is None:
-        raise ScopeError("Read confirmation requires an interactive terminal without --json.")
     dependencies = (
         DependencyMap(timeline.start, end, scope.policy.service_bindings)
         if scope.dependency_map
@@ -131,6 +136,12 @@ def investigate(
         "reads_used": 0,
         "sources_used": [],
     }
+    if memory:
+        ledger.remaining -= len(memory.entries)
+        report["memory"] = {
+            "recalled": [entry.id for entry in memory.entries],
+            "save": "skipped" if memory.title else "not_requested",
+        }
     if not scope.tools:
         report["message"] = (
             "No permitted diagnostics available. Check --list-sources and integrations setup."
@@ -144,6 +155,8 @@ def investigate(
         return report
     try:
         prompt = clean(query)
+        if memory:
+            prompt += memory.context()
         if history_tool:
             history = analyze(options.history, scope, history_tool, ledger, end, minutes)
             report["history"] = history
@@ -206,4 +219,10 @@ def investigate(
         hypotheses=hypotheses,
         assessment={key: findings.get(key, "Insufficient cited evidence.") for key in SECTIONS},
     )
+    if memory and memory.title:
+        try:
+            saved = memory.save(report)
+            report["memory"].update(save="saved", id=saved.id)
+        except IncidentError as exc:
+            report["memory"].update(save="failed", message=str(exc))
     return report

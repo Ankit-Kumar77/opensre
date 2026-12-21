@@ -123,6 +123,8 @@ class Options:
     no_dependency_map: bool = False
     dependency_focus: str | None = None
     history: HistoryOptions = HistoryOptions()
+    remember: str | None = None
+    recall: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
