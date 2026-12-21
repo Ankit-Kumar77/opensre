@@ -7,7 +7,7 @@ import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -43,6 +43,10 @@ class Policy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     enabled: bool = True
     dependency_map: bool = True
+    history_enabled: bool = True
+    history_periods: list[Literal["day", "week"]] = Field(
+        default_factory=lambda: list[Literal["day", "week"]](("day", "week"))
+    )
     service_bindings: dict[str, str] = Field(default_factory=dict, max_length=32)
     require_source: bool = False
     confirm_reads: bool = False
@@ -77,6 +81,19 @@ def load_policy() -> Policy:
 
 
 @dataclass(frozen=True)
+class HistoryOptions:
+    """Optional, explicit single-series reads before agent-led diagnostics."""
+
+    query: str = field(default="", repr=False)
+    compare: tuple[str, ...] = ()
+    memory: bool = False
+    capacity_limit: float | None = None
+    slo_target: float | None = None
+    change_at: str | None = None
+    only: bool = False
+
+
+@dataclass(frozen=True)
 class Options:
     sources: tuple[str, ...] = ()
     exclude: tuple[str, ...] = ()
@@ -87,6 +104,7 @@ class Options:
     correlate_within: int | None = None
     no_dependency_map: bool = False
     dependency_focus: str | None = None
+    history: HistoryOptions = HistoryOptions()
 
 
 @dataclass(frozen=True)

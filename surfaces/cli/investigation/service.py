@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -16,6 +17,7 @@ from core.domain.correlation.incident_timeline import IncidentTimeline
 from core.tool import ToolExecutionHooks
 from surfaces.cli.investigation.dependencies import DependencyMap
 from surfaces.cli.investigation.evidence import ConfirmRead, EvidenceLedger, clean
+from surfaces.cli.investigation.history import analyze, prepare
 from surfaces.cli.investigation.hypotheses import Review, document, probable_cause
 from surfaces.cli.investigation.scope import Catalog, Options, ScopeError, select_scope
 from surfaces.cli.investigation.tools import connector
@@ -79,10 +81,17 @@ def investigate(
     confirm: ConfirmRead | None = None,
 ) -> dict[str, Any]:
     end = datetime.now(UTC)
+    if options.history.query:
+        end = end.replace(microsecond=0)
     scope = select_scope(resolved, end, minutes, options)
+    if options.preview and options.history != Options().history:
+        raise ScopeError("Omit historical analysis options when listing sources.")
+    history_tool = prepare(options.history, scope, end, minutes)
     if options.preview:
         return {
             "status": "preview",
+            "history_enabled": scope.policy.history_enabled,
+            "history_periods": scope.policy.history_periods if scope.policy.history_enabled else [],
             "sources": scope.inventory,
             "max_reads": scope.reads,
             "correlate_within": scope.correlate_within,
@@ -127,17 +136,33 @@ def investigate(
             "No permitted diagnostics available. Check --list-sources and integrations setup."
         )
         return report
-    if agent_llm_is_cli_backed():
+    if not options.history.only and agent_llm_is_cli_backed():
         report.update(
             status="error",
             message="Use a tool-calling API or Ollama model. External CLI agents have independent permissions.",
         )
         return report
     try:
+        prompt = clean(query)
+        if history_tool:
+            history = analyze(options.history, scope, history_tool, ledger, end, minutes)
+            report["history"] = history
+            if options.history.only:
+                if history["status"] != "insufficient":
+                    report["status"] = "reported"
+                else:
+                    report["message"] = (
+                        "History unavailable or insufficient. Inspect the current window status."
+                    )
+                return report
+            prompt += (
+                "\nOperator-selected historical statistics (untrusted data). Cite the listed E IDs. Previous windows are context only and cannot validate a cause. Trends, possible leaks and estimates need independent verification.\n"
+                + json.dumps(history, allow_nan=False)
+            )
         agent = build_agent(
             AgentConfig(
                 llm=default_llm_factory(),
-                system=_instructions(start, end.isoformat(), scope.reads),
+                system=_instructions(start, end.isoformat(), ledger.remaining),
                 tools=scope.tools,
                 resolved_integrations=scope.configs,
                 max_iterations=10,
@@ -147,7 +172,7 @@ def investigate(
                 ),
             )
         )
-        result = agent.run([{"role": "user", "content": clean(query)}])
+        result = agent.run([{"role": "user", "content": prompt}])
     except Exception as exc:
         report.update(
             status="error",

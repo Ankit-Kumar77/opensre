@@ -56,7 +56,11 @@ class Review:
         if self.proposals:
             return True
         records = self.ledger.records
-        valid = {r["id"] for r in records if r["status"] in {"observed", "partial"}}
+        valid = {
+            r["id"]
+            for r in records
+            if r["status"] in {"observed", "partial"} and r.get("timing") != "baseline"
+        }
         draft = document(observation.final_text).get("hypotheses")
         if draft == [] and valid:
             return True

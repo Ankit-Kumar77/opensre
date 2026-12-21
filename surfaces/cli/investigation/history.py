@@ -1,0 +1,178 @@
+"""Execute explicitly requested VictoriaMetrics windows through the scoped tool and ledger."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from core import execute_tool_calls
+from core.domain.correlation.incident_timeline import event_time
+from core.domain.correlation.metric_history import Series, compare
+from core.llm.types import ToolCall
+from core.tool import (
+    BeforeToolCallResult,
+    RegisteredTool,
+    ToolExecutionHooks,
+    ToolExecutionPatch,
+    ToolExecutionRequest,
+    ToolExecutionResult,
+)
+from integrations.victoriametrics import RangeWindow
+from surfaces.cli.investigation.evidence import EvidenceLedger
+from surfaces.cli.investigation.scope import HistoryOptions, Scope, ScopeError
+
+
+def prepare(
+    options: HistoryOptions, scope: Scope, end: datetime, minutes: int
+) -> RegisteredTool | None:
+    if options == HistoryOptions():
+        return None
+    if not scope.policy.history_enabled:
+        raise ScopeError("Explicit historical analysis is disabled by investigation.toml.")
+    if not options.query.strip() or len(options.query) > 2048:
+        raise ScopeError("Provide one --history-query of 1 to 2048 characters.")
+    if minutes < 5 or options.memory and minutes < 8:
+        raise ScopeError("Use at least 5 minutes for history and 8 for memory checks.")
+    if len(options.compare) != len(set(options.compare)) or set(options.compare) - set(
+        scope.policy.history_periods
+    ):
+        raise ScopeError("Use each permitted --compare period at most once. Check --list-sources.")
+    if 1 + len(options.compare) > scope.reads:
+        raise ScopeError("History requires one read for the current window and one per comparison.")
+    if options.capacity_limit is not None and not 0 < options.capacity_limit <= 1e100:
+        raise ScopeError("Provide a positive, finite --capacity-limit in the metric's units.")
+    if options.slo_target is not None and (
+        not 0 < options.slo_target < 100 or options.memory or options.capacity_limit is not None
+    ):
+        raise ScopeError(
+            "Use an SLO percentage strictly between 0 and 100 without memory or capacity options."
+        )
+    if options.change_at is not None:
+        at = event_time(options.change_at)
+        if not at or not end - timedelta(minutes=minutes) < at < end:
+            raise ScopeError(
+                "Provide --change-at as a timestamp with an offset inside the current window."
+            )
+    tool = next((t for t in scope.tools if t.name == "victoriametrics_query_range"), None)
+    if not tool:
+        raise ScopeError(
+            "History needs a permitted VictoriaMetrics source and victoriametrics_query_range."
+        )
+    return tool
+
+
+def _read(
+    tool: RegisteredTool,
+    scope: Scope,
+    ledger: EvidenceLedger,
+    query: str,
+    period: str,
+    window: RangeWindow,
+    minutes: int,
+) -> tuple[dict[str, Any], Series | None]:
+    start = window.end - minutes * 60
+    info: dict[str, Any] = {
+        "period": period,
+        "start_utc": datetime.fromtimestamp(start, UTC).isoformat(),
+        "end_utc": datetime.fromtimestamp(window.end, UTC).isoformat(),
+    }
+
+    def extract(sources: dict[str, dict]) -> dict[str, Any]:
+        return {**tool.extract_params(sources), "history_window": window}
+
+    def before(request: ToolExecutionRequest) -> BeforeToolCallResult | None:
+        return ledger.before(replace(request, arguments={**request.arguments, **info}))
+
+    def after(request: ToolExecutionRequest, result: ToolExecutionResult) -> ToolExecutionPatch:
+        if period != "current":
+            request = replace(request, arguments={**request.arguments, "_history_period": period})
+        return ledger.after(request, result)
+
+    count = len(ledger.records)
+    denied = len(ledger.denied)
+    result = execute_tool_calls(
+        [ToolCall(f"history-{period}", tool.name, {"query": query})],
+        [replace(tool, extract_params=extract)],
+        scope.configs,
+        hooks=ToolExecutionHooks(before_tool_call=before, after_tool_call=after),
+    )[0]
+    if len(ledger.records) == count:
+        info["status"] = "denied" if len(ledger.denied) > denied else "blocked"
+        return info, None
+    record = ledger.records[-1]
+    info.update(evidence=record["id"], status=record["status"])
+    if record["status"] != "observed":
+        return info, None
+    if window.count != 1:
+        info["status"] = "multiple_series"
+        return info, None
+    # Analyze precisely the bounded, redacted observation string emitted by the ledger.
+    try:
+        payload = json.loads(json.loads(result.content)["observations"])
+        step = max(60, minutes * 2)
+        series = Series.from_samples(payload["samples"], start, window.end, step)
+    except (TypeError, ValueError, KeyError, RecursionError, OverflowError):
+        info["status"] = "incomplete_grid"
+        return info, None
+    info["step_seconds"] = step
+    return info, series
+
+
+def analyze(
+    options: HistoryOptions,
+    scope: Scope,
+    tool: RegisteredTool,
+    ledger: EvidenceLedger,
+    end: datetime,
+    minutes: int,
+) -> dict[str, Any]:
+    window = RangeWindow(int(end.timestamp()))
+    current, series = _read(tool, scope, ledger, options.query, "current", window, minutes)
+    comparisons: list[dict[str, Any]] = []
+    result: dict[str, Any] = {
+        "source": scope.names["victoriametrics"],
+        "status": "insufficient",
+        "current": current,
+        "comparisons": comparisons,
+    }
+    if series is None:
+        return result
+    change = event_time(options.change_at)
+    if (options.memory or options.capacity_limit is not None) and min(series.values) < 0:
+        current["status"] = "invalid_usage"
+        return result
+    try:
+        summary = series.summary(
+            memory=options.memory,
+            limit=options.capacity_limit,
+            change_at=change.timestamp() if change else None,
+            slo=options.slo_target,
+        )
+    except ValueError:
+        current["status"] = "invalid_sli"
+        return result
+    if change:
+        summary["change"]["at_utc"] = change.isoformat()
+    current.update(summary)
+    result["status"] = "analyzed"
+    for period in options.compare:
+        offset = {"day": 86400, "week": 604800}[period]
+        prior = RangeWindow(window.end - offset)
+        info, baseline = _read(tool, scope, ledger, options.query, period, prior, minutes)
+        comparisons.append(info)
+        if baseline is not None and not prior.matches(window):
+            info["status"] = "different_series"
+        elif (
+            baseline is not None
+            and options.slo_target is not None
+            and not all(0 <= v <= 1 for v in baseline.values)
+        ):
+            info["status"] = "invalid_sli"
+        elif baseline is not None:
+            info.update(compare(series, baseline, offset))
+            info["baseline"] = baseline.summary(memory=options.memory, slo=options.slo_target)
+            continue
+        result["status"] = "partial"
+    return result

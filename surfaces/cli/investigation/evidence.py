@@ -185,6 +185,9 @@ class EvidenceLedger:
             "collected_utc": datetime.now(UTC).isoformat(),
             "status": state,
         }
+        period = request.arguments.get("_history_period")
+        if period in ("day", "week"):
+            record["timing"] = "baseline"
         # A replay of an observed request cannot serve as independent corroboration.
         if state in {"observed", "partial"}:
             signature = hash((name, json.dumps(request.arguments, sort_keys=True)))
@@ -192,7 +195,11 @@ class EvidenceLedger:
                 self.repeated.add(record["id"])
             self._seen.add(signature)
         message: dict[str, Any] = {"record": record, "observations": payload}
-        if self.timeline is not None and state in {"observed", "partial"}:
+        if (
+            self.timeline is not None
+            and state in {"observed", "partial"}
+            and record.get("timing") != "baseline"
+        ):
             if record["id"] in self.repeated:
                 record["timing"] = "repeat"
             else:
