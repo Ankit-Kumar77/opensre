@@ -1,4 +1,4 @@
-"""Operator-only local knowledge management. No agent or connector is constructed."""
+"""Operator commands for local knowledge and explicitly enabled alert investigations."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ class IncidentGroup(click.Group):
     "sources",
     multiple=True,
     metavar="SERVICE[:INSTANCE]",
-    help="Limit to these sources. Repeat for mixed records. Required for add. Otherwise defaults to policy.",
+    help="Limit to these sources. Repeat for mixed records. Required for add and watch. Otherwise defaults to policy.",
 )
 @click.pass_context
 def incidents_command(ctx: click.Context, sources: tuple[str, ...]) -> None:
@@ -163,3 +163,96 @@ def forget(sources: tuple[str, ...], entry_id: str, yes: bool) -> None:
         raise IncidentError("Supply --yes to remove this record.")
     _store(sources).forget(entry_id)
     click.echo(json.dumps({"forgotten": entry_id}) if is_json_output() else f"Removed {entry_id}")
+
+
+def _watch_event(event: dict[str, Any]) -> None:
+    if is_json_output():
+        click.echo(json.dumps(event))
+        return
+    width = max(32, shutil.get_terminal_size().columns)
+    click.echo(f"Alert investigation / {event['status']}")
+    if event["status"] == "listening":
+        click.echo(f"http://127.0.0.1:{event['port']}/alerts")
+        click.echo("Press Ctrl+C to stop.")
+    for key, value in event.items():
+        if key != "status" and value is not None:
+            click.echo(textwrap.fill(f"{key} = {json.dumps(value)}", width=width))
+
+
+@incidents_command.command("watch")
+@click.option(
+    "--tool",
+    "tools",
+    required=True,
+    multiple=True,
+    metavar="NAME",
+    help="Permit this diagnostic tool. Repeat for more.",
+)
+@click.option(
+    "--match",
+    "matches",
+    required=True,
+    multiple=True,
+    metavar="KEY=VALUE",
+    help="Require an exact alert label. Repeat to require all.",
+)
+@click.option(
+    "--port",
+    required=True,
+    type=click.IntRange(1024, 65535),
+    help="Loopback port for POST /alerts.",
+)
+@click.option(
+    "--minutes",
+    type=click.IntRange(1, 1440),
+    default=30,
+    show_default=True,
+    help="Lookback per investigation.",
+)
+@click.option(
+    "--max-reads",
+    type=click.IntRange(1, 16),
+    default=4,
+    show_default=True,
+    help="Diagnostic attempts per group.",
+)
+@click.option(
+    "--cooldown",
+    type=click.IntRange(5, 300),
+    default=30,
+    show_default=True,
+    help="Seconds to wait after each run.",
+)
+@click.option(
+    "--check",
+    is_flag=True,
+    help="Validate settings without listening, running the model or writing history.",
+)
+@click.pass_obj
+def watch_command(
+    sources: tuple[str, ...],
+    tools: tuple[str, ...],
+    matches: tuple[str, ...],
+    port: int,
+    minutes: int,
+    max_reads: int,
+    cooldown: int,
+    check: bool,
+) -> None:
+    """Investigate matching Alertmanager alerts. Requires --source before watch and OPENSRE_ALERT_LISTENER_TOKEN."""
+    from config.local_env import bootstrap_opensre_env_once
+    from surfaces.cli.investigation.watch import WatchPlan, watch
+
+    try:
+        bootstrap_opensre_env_once()
+        watch(
+            WatchPlan(sources, tools, matches, minutes, max_reads, port, cooldown),
+            check,
+            _watch_event,
+        )
+    except (ScopeError, IncidentError):
+        raise
+    except Exception as exc:
+        raise IncidentError(
+            f"Watch stopped ({type(exc).__name__}). Check the port and local configuration."
+        ) from exc
