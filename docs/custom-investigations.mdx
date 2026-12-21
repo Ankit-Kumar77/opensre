@@ -170,6 +170,21 @@ In `--json` output, `timeline.events` lists observed events in UTC. Each event h
 
 The `investigate` command builds a fresh `dependency_map` from the approved, filtered observations in this run. It makes no extra connector calls and saves no graph between investigations. Use `--json` to see all retained nodes and edges. The optional `dependency_map = false` in `investigation.toml` turns off automatic mapping for every run. The JSON value is then `null`. The model still receives the approved diagnostics. Restrict sources and tools separately.
 
+Start with the permitted sources and tools. To see Kubernetes selectors and pod placement, permit both list operations and ask for them in the incident description. Add the pod description tool if you need owner references.
+
+```bash
+uv run --frozen opensre investigate --list-sources
+uv run --frozen opensre --json investigate --source kubernetes --tool kubernetes_list_services --tool kubernetes_list_pods "Map checkout Services to pods and their nodes"
+uv run --frozen opensre investigate --source kubernetes --dependency-focus kubernetes/-/node/worker-1 "Which checkout Services select pods on worker-1? Check Services and pods."
+uv run --frozen opensre investigate --source tempo "Inspect the checkout trace details and map direct calls to other services"
+```
+
+Mapping is on by default. Use `--no-dependency-map` for one run. Use `--correlate-within 0` separately to disable timeline matches. The switches are independent.
+
+Copy an exact `source/namespace/kind/name` ID from `dependency_map.nodes` into the optional `--dependency-focus` flag. Include any instance suffix on the source. A dash replaces the namespace for nodes and trace services. For backend types the second component is the reporting service. Focus only changes the report. It cannot add a source, force a read, or override disabled mapping. Describe the affected component in the question too.
+
+For a focused node, inspect `dependencies` for outgoing paths and `dependents` for reverse paths. Each lists one shortest path per reachable node, up to three hops. Read its `D` IDs in traversal order starting at the focus. For example, walking backwards from a node can identify a pod running there and then its selecting Service. Check replicas and actual traffic before inferring impact. The terminal shows up to 12 edges and six paths per direction. Use `--json` to review all retained results.
+
 Each `D` edge identifies both endpoints, the relationship and its `E` evidence references. Check those records for collection times and status. An absent edge means there was insufficient usable evidence. It cannot rule out a dependency or an outage.
 
 | Relationship | Evidence and interpretation |

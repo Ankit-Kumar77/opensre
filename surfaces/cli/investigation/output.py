@@ -6,6 +6,8 @@ from typing import Any
 
 import click
 
+from surfaces.cli.investigation.dependency_output import render_dependencies
+
 
 def confirm_read(source: str, tool: str, arguments: str) -> bool:
     """Present only validated public arguments. Credentials stay in the connector."""
@@ -68,6 +70,11 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
         click.echo("Permitted diagnostic sources (configuration only)")
         click.echo(f"Limits / {report['max_reads']} reads / {report['max_minutes']} minutes")
         click.echo(_matching(report["correlate_within"]))
+        click.echo(
+            "Dependency mapping enabled"
+            if report["dependency_map"]
+            else "Dependency mapping disabled"
+        )
         if report["require_source"]:
             click.echo("Explicit --source required.")
         if report["confirm_reads"]:
@@ -94,6 +101,10 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
         click.echo(f"\n{heading}\n{body}")
     if report.get("timeline") and report["evidence"]:
         _timeline(report["timeline"])
+    if report.get("dependency_map") and (
+        report["evidence"] or report["dependency_map"].get("focus")
+    ):
+        render_dependencies(report["dependency_map"])
     if report.get("hypotheses"):
         click.echo("\nHypothesis checks")
     for row in report.get("hypotheses", []):

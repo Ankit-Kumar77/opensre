@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from config.constants.paths import opensre_home
+from core.domain.correlation.dependency_graph import resource
 from core.tool import RegisteredTool
 from surfaces.cli.investigation.tools import DIAGNOSTICS, diagnostic_tools
 
@@ -78,6 +79,7 @@ class Options:
     confirm_reads: bool = False
     correlate_within: int | None = None
     no_dependency_map: bool = False
+    dependency_focus: str | None = None
 
 
 @dataclass(frozen=True)
@@ -140,6 +142,18 @@ def select_scope(resolved: Catalog, end: datetime, minutes: int, options: Option
     policy = load_policy()
     if not policy.enabled:
         raise ScopeError("Investigations disabled by investigation.toml.")
+    mapping = policy.dependency_map and not options.no_dependency_map
+    focus = options.dependency_focus
+    if focus is not None:
+        if not mapping or options.preview:
+            raise ScopeError("Dependency focus requires an investigation with mapping enabled.")
+        parts = focus.split("/") if isinstance(focus, str) else []
+        if (
+            len(parts) != 4
+            or resource(parts[0], parts[1], parts[2], parts[3]) != focus
+            or _selector(parts[0]) != parts[0]
+        ):
+            raise ScopeError("Copy an exact source/namespace/kind/name ID from the dependency map.")
     requested = {_selector(x) for x in options.sources}
     blocked = {_selector(x) for x in options.exclude}
     if policy.require_source and not requested and not options.preview:
@@ -206,6 +220,8 @@ def select_scope(resolved: Catalog, end: datetime, minutes: int, options: Option
         selected.extend(tools_for_source)
     if set(options.tools) - {name for entries in inventory.values() for name in entries}:
         raise ScopeError("Requested tool unavailable for selected sources. Check --list-sources.")
+    if focus is not None and focus.split("/", 1)[0] not in inventory:
+        raise ScopeError("Dependency focus is outside the selected sources. Check --list-sources.")
     return Scope(
         configs,
         tuple(selected),
@@ -215,5 +231,5 @@ def select_scope(resolved: Catalog, end: datetime, minutes: int, options: Option
         policy,
         options.confirm_reads or policy.confirm_reads,
         gap,
-        policy.dependency_map and not options.no_dependency_map,
+        mapping,
     )

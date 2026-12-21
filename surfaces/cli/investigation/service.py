@@ -111,7 +111,7 @@ def investigate(
         "scope": scope.public(),
         "evidence": ledger.records,
         "timeline": timeline.report(),
-        "dependency_map": dependencies.report() if dependencies else None,
+        "dependency_map": dependencies.report(options.dependency_focus) if dependencies else None,
         "denied_reads": ledger.denied,
         "assessment": {},
         "hypotheses": [],
@@ -153,7 +153,7 @@ def investigate(
     finally:
         report["timeline"] = timeline.report()
         if dependencies:
-            report["dependency_map"] = dependencies.report()
+            report["dependency_map"] = dependencies.report(options.dependency_focus)
         report["reads_used"] = scope.reads - ledger.remaining
         report["sources_used"] = sorted({row["source"] for row in ledger.records})
     findings = _assessment(result.final_text, ledger.records)

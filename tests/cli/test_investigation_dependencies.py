@@ -8,12 +8,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from click.testing import CliRunner
 
 from core.llm.types import AgentLLMResponse, ToolCall
 from integrations.kubernetes.client import KubernetesClient
+from surfaces.cli.commands.investigate import investigate_command
 from surfaces.cli.investigation import scope, service
 from surfaces.cli.investigation.dependencies import DependencyMap
 from surfaces.cli.investigation.evidence import _observations, _payload
+from surfaces.cli.investigation.output import render_report
 from surfaces.cli.investigation.tools import DIAGNOSTICS
 from tests.cli.test_investigate import ScriptedModel
 
@@ -22,7 +25,7 @@ NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 @pytest.mark.parametrize("mode", ["allowed", "denied", "disabled", "repeat"])
 def test_scoped_map_in_agent_loop(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
     monkeypatch.setattr(service, "agent_llm_is_cli_backed", lambda: False)
@@ -90,7 +93,10 @@ def test_scoped_map_in_agent_loop(
         "Map cart",
         15,
         {"kubernetes": {"kubeconfig_path": "test", "namespace": "prod"}},
-        options=scope.Options(confirm_reads=True),
+        options=scope.Options(
+            confirm_reads=True,
+            dependency_focus=None if mode == "disabled" else "kubernetes/-/node/host-1",
+        ),
         confirm=lambda _, tool, _args: mode != "denied" or tool != "kubernetes_list_services",
     )
     assert result["status"] == "reported", result
@@ -108,6 +114,11 @@ def test_scoped_map_in_agent_loop(
         assert "frontend" not in str(graph)
     else:
         assert len(graph["edges"]) == 2
+        assert graph["focus"]["dependents"][-1]["edges"] == ["D1", "D2"]
+        monkeypatch.setenv("COLUMNS", "40")
+        render_report(result, 15)
+        output = capsys.readouterr().out
+        assert "Possible dependents" in output and "[D2]" in output and "private" not in output
         assert graph["edges"][1] == {
             "id": "D2",
             "from": "kubernetes/prod/service/frontend",
@@ -246,3 +257,34 @@ def test_trace_identity_window_and_attribute_projection(nested: bool) -> None:
         _payload(duplicate)[0],
     )
     assert [e["relation"] for e in edges] == ["uses_type"]
+
+
+def test_cli_mapping_controls_fail_before_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infrastructure.harness_providers import integration_resolution
+    from surfaces.cli.commands import investigate as command
+
+    monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
+    monkeypatch.setattr(
+        integration_resolution,
+        "resolve_integrations",
+        lambda: {"kubernetes": {"kubeconfig_path": "test"}},
+    )
+    monkeypatch.setattr(command, "is_json_output", lambda: True)
+    monkeypatch.setattr(service, "default_llm_factory", lambda: pytest.fail("model invoked"))
+    runner = CliRunner()
+    preview = runner.invoke(investigate_command, ["--list-sources", "--no-dependency-map"])
+    assert preview.exit_code == 0 and not json.loads(preview.output)["dependency_map"]
+    node = "kubernetes/prod/service/cart"
+    for args in (
+        ["--dependency-focus", "cart"],
+        ["--dependency-focus", "tempo/-/service/cart"],
+        ["--dependency-focus", node, "--no-dependency-map"],
+        ["--dependency-focus", "kubernetes/prod/service/[redacted]"],
+    ):
+        result = runner.invoke(investigate_command, ["Map cart", *args])
+        assert result.exit_code == 2 and json.loads(result.output)["status"] == "invalid_scope"
+    (tmp_path / "investigation.toml").write_text("dependency_map=false")
+    result = runner.invoke(investigate_command, ["Map cart", "--dependency-focus", node])
+    assert result.exit_code == 2 and "mapping enabled" in result.output
