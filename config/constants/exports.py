@@ -8,6 +8,7 @@ from config.package_exports import bind_package_exports
 # those modules; ``__getattr__`` loads one leaf the first time a name is used.
 EXPORTS: dict[str, str] = {
     "METRICS_ENDPOINTS": "metrics_endpoints",
+    "ALERT_LISTENER_TOKEN_ENV": "alert_listener",
     "ALERT_STOP_TIMEOUT_SECONDS": "alert_listener",
     "CUSTOM_HOME_NAME": "standalone",
     "NO_TELEMETRY_ENV": "standalone",

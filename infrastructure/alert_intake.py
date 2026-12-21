@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Any
@@ -14,12 +15,15 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from config.constants.alert_listener import ALERT_LISTENER_TOKEN_ENV
 from core.domain.alerts.inbox import (
     AlertInbox,
     IncomingAlert,
     get_current_inbox,
     set_current_inbox,
 )
+from core.domain.alerts.notifications import Episode, InvalidNotification, episodes
+from infrastructure.observability.errors.sentry import capture_exception
 from infrastructure.request_body_limit import RequestBodyLimitMiddleware
 
 logger = logging.getLogger(__name__)
@@ -45,10 +49,10 @@ def require_local_or_token(request: Request) -> JSONResponse | None:
     listener (``/alerts``): a
     configured token, or a local caller.
     """
-    token = os.environ.get("OPENSRE_ALERT_LISTENER_TOKEN")
+    token = os.environ.get(ALERT_LISTENER_TOKEN_ENV)
     if token:
         supplied = request.headers.get("authorization", "")
-        if hmac.compare_digest(supplied, f"Bearer {token}"):
+        if hmac.compare_digest(supplied.encode(), f"Bearer {token}".encode()):
             return None
         return JSONResponse({"error": "unauthorized"}, status_code=HTTPStatus.UNAUTHORIZED)
     client_host = request.client.host if request.client else ""
@@ -117,7 +121,56 @@ def build_alert_intake_app() -> FastAPI:
     return app
 
 
+def build_automation_app(
+    match: dict[str, str], enqueue: Callable[[tuple[Episode, ...]], int]
+) -> FastAPI:
+    """Independent token-only endpoint. Acknowledge after durable admission."""
+    token = os.environ.get(ALERT_LISTENER_TOKEN_ENV, "")
+    if (
+        not token
+        or not token.isascii()
+        or not token.isprintable()
+        or any(c.isspace() for c in token)
+    ):
+        raise ValueError(
+            f"Set {ALERT_LISTENER_TOKEN_ENV} to a nonempty ASCII bearer token without spaces."
+        )
+    expected = f"Bearer {token}".encode()
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    app.add_middleware(RequestBodyLimitMiddleware)
+    app.get("/healthz")(healthz)
+
+    @app.post("/alerts")
+    async def receive(request: Request) -> JSONResponse:
+        if not hmac.compare_digest(request.headers.get("authorization", "").encode(), expected):
+            return JSONResponse({"error": "unauthorized"}, status_code=HTTPStatus.UNAUTHORIZED)
+        length = request.headers.get("content-length", "0")
+        if not length.isascii() or not length.isdecimal() or len(length) > 16:
+            return JSONResponse(
+                {"error": "invalid Content-Length"}, status_code=HTTPStatus.BAD_REQUEST
+            )
+        body = await request.body()
+        try:
+            batch = episodes(body, match)
+        except InvalidNotification:
+            return JSONResponse(
+                {"error": "invalid Alertmanager delivery"}, status_code=HTTPStatus.BAD_REQUEST
+            )
+        try:
+            count = enqueue(batch) if batch else 0
+        except Exception as exc:
+            logger.exception("Alert admission failed")
+            capture_exception(exc)
+            return JSONResponse(
+                {"error": "queue unavailable"}, status_code=HTTPStatus.SERVICE_UNAVAILABLE
+            )
+        return JSONResponse({"queued": count}, status_code=HTTPStatus.ACCEPTED)
+
+    return app
+
+
 __all__ = [
+    "build_automation_app",
     "build_alert_intake_app",
     "require_local_or_token",
     "router",

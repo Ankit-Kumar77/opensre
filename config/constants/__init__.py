@@ -14,6 +14,9 @@ from config.constants.exports import __getattr__ as __getattr__
 
 if TYPE_CHECKING:
     from config.constants.alert_listener import (
+        ALERT_LISTENER_TOKEN_ENV as ALERT_LISTENER_TOKEN_ENV,
+    )
+    from config.constants.alert_listener import (
         ALERT_STOP_TIMEOUT_SECONDS as ALERT_STOP_TIMEOUT_SECONDS,
     )
 

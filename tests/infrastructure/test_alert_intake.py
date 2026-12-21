@@ -8,9 +8,11 @@ from http import HTTPStatus
 import pytest
 from fastapi.testclient import TestClient
 
+from config.constants.alert_listener import ALERT_LISTENER_TOKEN_ENV
 from config.constants.http import MAX_REQUEST_BODY_BYTES
 from core.domain.alerts.inbox import AlertInbox, set_current_inbox
-from infrastructure.alert_intake import build_alert_intake_app
+from core.domain.alerts.notifications import Episode
+from infrastructure.alert_intake import build_alert_intake_app, build_automation_app
 
 _LOOPBACK = ("127.0.0.1", 40000)
 _REMOTE = ("203.0.113.9", 40000)
@@ -55,3 +57,43 @@ def test_oversized_body_returns_413(client: TestClient) -> None:
 def test_non_loopback_without_token_is_forbidden() -> None:
     remote = TestClient(build_alert_intake_app(), client=_REMOTE)
     assert remote.post("/alerts", json={"text": "x"}).status_code == HTTPStatus.FORBIDDEN
+
+
+def test_automation_admits_only_authenticated_bounded_batches(
+    monkeypatch: pytest.MonkeyPatch, inbox: AlertInbox
+) -> None:
+    batches: list[tuple[Episode, ...]] = []
+
+    def accept(batch: tuple[Episode, ...]) -> int:
+        batches.append(batch)
+        return len(batch)
+
+    with pytest.raises(ValueError):
+        build_automation_app({"cluster": "prod"}, accept)
+    monkeypatch.setenv(ALERT_LISTENER_TOKEN_ENV, "test-only")
+    client = TestClient(build_automation_app({"cluster": "prod"}, accept), client=_LOOPBACK)
+    item = {
+        "labels": {"cluster": "prod", "alertname": "HighCPU"},
+        "startsAt": "2026-01-01T00:00:00Z",
+        "status": "firing",
+    }
+    payload = {"alerts": [item, item]}
+    assert client.post("/alerts", json=payload).status_code == HTTPStatus.UNAUTHORIZED
+    client.headers["Authorization"] = "Bearer test-only"
+    assert (
+        client.post("/alerts", content=b"x" * (MAX_REQUEST_BODY_BYTES + 1)).status_code
+        == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    )
+    for length in ("-1", "bogus"):
+        assert (
+            client.post("/alerts", json=payload, headers={"content-length": length}).status_code
+            == HTTPStatus.BAD_REQUEST
+        )
+    for invalid in (
+        {"alerts": [item, {}]},
+        dict(payload, truncatedAlerts=1),
+        {"alerts": [item] * 129},
+    ):
+        assert client.post("/alerts", json=invalid).status_code == HTTPStatus.BAD_REQUEST
+    assert client.post("/alerts", json=payload).json() == {"queued": 1}
+    assert len(batches) == 1 and inbox.qsize == 0
