@@ -1,0 +1,178 @@
+"""Store curated notes and reviewed outcomes separately from agent-generated accounts."""
+
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import sqlite3
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from surfaces.cli.investigation.evidence import clean
+from surfaces.cli.investigation.storage.database import IncidentError, database
+
+KINDS = ("incident", "deployment-failure", "architecture", "runbook", "known-issue")
+_CREDENTIAL = re.compile(
+    r"""(?ix)
+    -----BEGIN\s+[^\n]*PRIVATE\s+KEY-----.*?(?:-----END[^\n]*PRIVATE\s+KEY-----|\Z)
+    |\b[a-z][a-z0-9+.-]*://[^/\s@]+@[^\s]+
+    |\b[\w.-]{0,100}(?:secret|token|password|passwd|api[_-]?key|authorization|cookie)["']?\s*[:=]\s*[^\n]*
+    |\b(?:gh[pousr]_|github_pat_|sk-)[a-z0-9_-]{12,}
+""",
+    re.DOTALL,
+)
+
+
+def scrub(value: str, limit: int) -> str:
+    if not value.strip() or len(value) > limit:
+        raise IncidentError(f"Provide nonempty text of at most {limit} characters.")
+    safe = clean(_CREDENTIAL.sub("[redacted]", value).strip()).strip()
+    if not safe or len(safe) > limit:
+        raise IncidentError("Incident text is empty or too long after filtering.")
+    return safe
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    id: str
+    created_utc: str
+    kind: str
+    origin: str
+    title: str
+    body: str
+    sources: tuple[str, ...]
+    tools: tuple[str, ...]
+    cause: str | None = None
+    remediation: str | None = None
+    confirmed_utc: str | None = None
+
+    def public(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class Store:
+    home: Path
+    sources: frozenset[str] | None = None
+    tools: frozenset[str] | None = None
+
+    def _allowed(self, entry: Entry) -> bool:
+        return (
+            bool(entry.sources)
+            and (self.sources is None or self.sources.issuperset(entry.sources))
+            and (self.tools is None or self.tools.issuperset(entry.tools))
+        )
+
+    def _decode(self, row: sqlite3.Row) -> Entry:
+        try:
+            data = dict(row)
+            for key in ("sources", "tools"):
+                items = json.loads(data[key])
+                if not isinstance(items, list) or not all(isinstance(v, str) for v in items):
+                    raise ValueError
+                data[key] = tuple(items)
+            return Entry(**data)
+        except (KeyError, ValueError, TypeError, RecursionError) as exc:
+            raise IncidentError("Invalid incident memory entry.") from exc
+
+    def add(
+        self,
+        *,
+        kind: str,
+        title: str,
+        body: str,
+        sources: tuple[str, ...],
+        tools: tuple[str, ...] = (),
+        origin: str = "operator",
+    ) -> Entry:
+        entry = Entry(
+            secrets.token_hex(8),
+            datetime.now(UTC).isoformat(),
+            kind,
+            origin,
+            scrub(title, 160),
+            scrub(body, 12000),
+            tuple(sorted(set(sources))),
+            tuple(sorted(set(tools))),
+        )
+        if kind not in KINDS or not self._allowed(entry):
+            raise IncidentError("Entry type or scope is not permitted.")
+        with database(self.home, write=True) as conn:
+            conn.execute(
+                "INSERT INTO entries(id,created_utc,kind,origin,title,body,sources,tools) VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    entry.id,
+                    entry.created_utc,
+                    kind,
+                    origin,
+                    entry.title,
+                    entry.body,
+                    json.dumps(entry.sources),
+                    json.dumps(entry.tools),
+                ),
+            )
+        return entry
+
+    def _get(self, conn: sqlite3.Connection, key: str) -> Entry:
+        row = conn.execute("SELECT * FROM entries WHERE id=?", (key,)).fetchone()
+        if row is None or not self._allowed(entry := self._decode(row)):
+            raise IncidentError("Entry missing or outside permitted scope.")
+        return entry
+
+    def get(self, key: str) -> Entry:
+        with database(self.home) as conn:
+            return self._get(conn, key)
+
+    def search(
+        self,
+        query: str = "",
+        *,
+        kind: str | None = None,
+        source: str | None = None,
+        confirmed: bool = False,
+        limit: int = 10,
+    ) -> list[Entry]:
+        if not 1 <= limit <= 50 or len(query) > 256:
+            raise IncidentError("Use a query of up to 256 characters and a limit of 1 to 50.")
+        matches = []
+        with database(self.home) as conn:
+            rows = conn.execute(
+                """SELECT * FROM entries WHERE (? IS NULL OR kind=?)
+                AND (?=0 OR confirmed_utc IS NOT NULL)
+                AND instr(lower(title||char(10)||body||char(10)||coalesce(cause,'')||char(10)||coalesce(remediation,'')),lower(?))>0
+                ORDER BY created_utc DESC,id""",
+                (kind, kind, confirmed, query),
+            )
+            for row in rows:
+                entry = self._decode(row)
+                if self._allowed(entry) and (not source or source in entry.sources):
+                    matches.append(entry)
+                    if len(matches) == limit:
+                        break
+        return matches
+
+    def confirm(self, key: str, cause: str, remediation: str | None) -> Entry:
+        with database(self.home, write=True) as conn:
+            entry = self._get(conn, key)
+            if entry.kind not in ("incident", "deployment-failure") or entry.confirmed_utc:
+                raise IncidentError(
+                    "Only an unconfirmed incident or deployment failure can be confirmed."
+                )
+            conn.execute(
+                "UPDATE entries SET cause=?,remediation=?,confirmed_utc=? WHERE id=?",
+                (
+                    scrub(cause, 1000),
+                    scrub(remediation, 2000) if remediation is not None else None,
+                    datetime.now(UTC).isoformat(),
+                    key,
+                ),
+            )
+            return self._get(conn, key)
+
+    def forget(self, key: str) -> None:
+        with database(self.home, write=True) as conn:
+            self._get(conn, key)
+            conn.execute("DELETE FROM entries WHERE id=?", (key,))
