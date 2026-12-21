@@ -16,6 +16,7 @@ from core.domain.alerts.notifications import Episode, filters
 from infrastructure.alert_intake import build_automation_app
 from infrastructure.asgi_server import serve_asgi_in_thread
 from infrastructure.harness_providers.integration_resolution import resolve_integrations
+from surfaces.cli.investigation.notices import destinations, notify
 from surfaces.cli.investigation.scope import (
     Options,
     ScopeError,
@@ -37,6 +38,7 @@ class WatchPlan:
     max_reads: int
     port: int
     cooldown: int
+    channels: tuple[str, ...] = ()
 
     def permissions(self) -> None:
         policy = load_policy()
@@ -93,11 +95,14 @@ def watch(plan: WatchPlan, check: bool, emit: Callable[[dict[str, Any]], None]) 
         raise ScopeError(str(exc)) from exc
     if agent_llm_is_cli_backed():
         raise ScopeError("Watch requires a tool-calling API or Ollama model.")
-    scope = select_scope(resolve_integrations, datetime.now(UTC), plan.minutes, plan.options())
+    catalog = resolve_integrations()
+    senders = destinations(plan.channels, catalog)
+    scope = select_scope(catalog, datetime.now(UTC), plan.minutes, plan.options())
     names = sorted(scope.names.values())
     tools = sorted(set(plan.tools))
     identity = json.dumps(
-        [names, tools, match, plan.minutes, plan.max_reads, plan.port], sort_keys=True
+        [names, tools, match, plan.minutes, plan.max_reads, plan.port, sorted(senders)],
+        sort_keys=True,
     )
     queue = AlertQueue(
         session_home(), hashlib.sha256(identity.encode()).hexdigest(), min(600, plan.minutes * 60)
@@ -119,6 +124,7 @@ def watch(plan: WatchPlan, check: bool, emit: Callable[[dict[str, Any]], None]) 
         "minutes": plan.minutes,
         "max_reads": plan.max_reads,
         "cooldown": plan.cooldown,
+        "notify": sorted(senders),
     }
     if check:
         emit({"status": "checked", **details})
@@ -143,6 +149,10 @@ def watch(plan: WatchPlan, check: bool, emit: Callable[[dict[str, Any]], None]) 
             )
             result = plan.execute(group)
             emit(result)
+            if senders and result["save"] == "saved":
+                plan.permissions()
+                outcomes = notify(senders, result["incident_id"], group.count, result["reads"])
+                emit({"status": "notifications", "delivery": outcomes})
             if result["save"] == "failed":
                 raise IncidentError("Could not save the report. Check local incident storage.")
             sleep(plan.cooldown)

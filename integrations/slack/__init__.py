@@ -6,6 +6,7 @@ Outbound delivery and bot-token Web API helpers for agent tools.
 from __future__ import annotations
 
 from integrations.slack.classify import classify
+from integrations.slack.delivery import incident_notice_sender
 from integrations.slack.formatting import markdown_to_slack_mrkdwn
 from integrations.slack.setup import SLACK_SETUP
 from integrations.slack.web_client import (
@@ -31,6 +32,7 @@ __all__ = [
     "classify",
     "fetch_channel_messages",
     "fetch_team_members",
+    "incident_notice_sender",
     "join_channel",
     "markdown_to_slack_mrkdwn",
     "normalize_channel_ref",

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
+from http import HTTPStatus
 from typing import Any
 
 from config.constants.slack import SLACK_WEBHOOK_URL_ENV
 from infrastructure.delivery.notifications.delivery_transport import post_json
 from infrastructure.delivery.notifications.redaction import redact_token
 from infrastructure.observability import debug_print
+from integrations.config_models import SlackWebhookConfig
 
 logger = logging.getLogger(__name__)
 
@@ -91,3 +94,16 @@ def _post_via_incoming_webhook(
         return False
     debug_print("Slack message posted via incoming webhook.")
     return True
+
+
+def incident_notice_sender(config: object) -> Callable[[str], bool]:
+    """Pin the validated Slack destination at startup. Never follow a redirect."""
+    if not isinstance(config, dict):
+        raise ValueError("Missing Slack webhook.")
+    url = SlackWebhookConfig.model_validate({"webhook_url": config.get("webhook_url")}).webhook_url
+
+    def send(text: str) -> bool:
+        response = post_json(url, {"text": text}, timeout=10.0, follow_redirects=False)
+        return response.ok and response.status_code == HTTPStatus.OK
+
+    return send

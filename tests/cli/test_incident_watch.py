@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from config.constants.alert_listener import ALERT_LISTENER_TOKEN_ENV
+from integrations import slack, smtp
 from integrations.metrics_endpoint import MetricsEndpoint
 from surfaces.cli.commands import incidents
 from surfaces.cli.investigation import incident_memory, scope, service, watch
@@ -66,6 +67,7 @@ def test_check_enforces_exact_operator_scope_without_side_effects(
     )
     for bad in (
         ARGS[2:],
+        ARGS + ["--notify", "email"],
         ARGS + ["--tool", "opentelemetry_metrics"],
         ARGS + ["--match", "cluster=dev"],
         ARGS + ["--match", "query=read"],
@@ -140,10 +142,35 @@ def test_watch_dispatch_and_shutdown(
 
     monkeypatch.setattr(watch, "serve_asgi_in_thread", listen)
     monkeypatch.setattr(watch, "sleep", tick)
-    result = runner.invoke(incidents.incidents_command, ARGS)
+    messages: list[str] = []
+
+    def receive(text: str) -> bool:
+        messages.append(text)
+        return True
+
+    def unavailable(_text: str) -> bool:
+        raise RuntimeError("private-secret")
+
+    monkeypatch.setattr(slack, "incident_notice_sender", lambda _: unavailable)
+    monkeypatch.setattr(smtp, "incident_notice_sender", lambda _: receive)
+    result = runner.invoke(
+        incidents.incidents_command, [*ARGS, "--notify", "slack", "--notify", "email"]
+    )
     assert stopped == [True] and "private-secret" not in result.output, result.output
     events = [json.loads(line) for line in result.output.splitlines() if line.startswith("{")]
     assert events[0]["status"] == "listening"
+    if mode == "cited":
+        assert events.pop() == {
+            "status": "notifications",
+            "delivery": {"slack": "failed", "email": "sent"},
+        }, result.output
+        assert len(messages) == 1 and events[-1]["incident_id"] in messages[0]
+        assert all(
+            value not in messages[0]
+            for value in ("private-", "Node up", "NodesDown", "prod", "aerospike")
+        )
+    else:
+        assert not messages
     if mode == "revoked":
         assert events[-1]["status"] == "error" and "interactive" in events[-1]["message"]
     else:

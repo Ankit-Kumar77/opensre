@@ -7,6 +7,7 @@ from typing import Any
 
 from integrations._validation_helpers import report_classify_failure
 from integrations.config_models import SMTPIntegrationConfig
+from integrations.smtp.delivery import incident_notice_sender
 
 logger = logging.getLogger(__name__)
 
@@ -32,4 +33,4 @@ def classify(
     return cfg, "smtp"
 
 
-__all__ = ["classify"]
+__all__ = ["classify", "incident_notice_sender"]

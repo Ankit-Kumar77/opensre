@@ -224,6 +224,13 @@ def _watch_event(event: dict[str, Any]) -> None:
     help="Seconds to wait after each run.",
 )
 @click.option(
+    "--notify",
+    "channels",
+    type=click.Choice(["slack", "email"]),
+    multiple=True,
+    help="Send report ID and counts to a configured default destination. Repeat for both. Off by default.",
+)
+@click.option(
     "--check",
     is_flag=True,
     help="Validate settings without listening, running the model or writing history.",
@@ -237,6 +244,7 @@ def watch_command(
     minutes: int,
     max_reads: int,
     cooldown: int,
+    channels: tuple[str, ...],
     check: bool,
 ) -> None:
     """Investigate matching Alertmanager alerts. Requires --source before watch and OPENSRE_ALERT_LISTENER_TOKEN."""
@@ -246,7 +254,7 @@ def watch_command(
     try:
         bootstrap_opensre_env_once()
         watch(
-            WatchPlan(sources, tools, matches, minutes, max_reads, port, cooldown),
+            WatchPlan(sources, tools, matches, minutes, max_reads, port, cooldown, channels),
             check,
             _watch_event,
         )
