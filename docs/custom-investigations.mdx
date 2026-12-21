@@ -165,3 +165,22 @@ In `--json` output, `timeline.events` lists observed events in UTC. Each event h
 - Verify environment and service ownership. A missing cluster label can let identical names from different environments match. A nearby alert and metric sample can be related even when the sample is normal. A commit alone cannot establish a rollout. Use these links to choose a follow-up check.
 - Reads marked `no_event_time` have no usable structured timestamp, for example a database snapshot or plain log lines. Check their collection time separately. Repeated requests do not add events. Denied, unavailable and empty reads supply no events.
 - The timeline uses only the bounded, filtered observations visible to the model. Duplicate events within a read collapse. `outside_window` counts distinct events outside the requested period. For a dense read the report retains up to 20 evenly spaced entries including the earliest and latest. `omitted` counts events removed by this sampling step. Partial source data, missing timestamps and sampling can hide matches.
+
+### Map infrastructure dependencies
+
+The `investigate` command builds a fresh `dependency_map` from the approved, filtered observations in this run. It makes no extra connector calls and saves no graph between investigations. Use `--json` to see all retained nodes and edges. The optional `dependency_map = false` in `investigation.toml` turns off automatic mapping for every run. The JSON value is then `null`. The model still receives the approved diagnostics. Restrict sources and tools separately.
+
+Each `D` edge identifies both endpoints, the relationship and its `E` evidence references. Check those records for collection times and status. An absent edge means there was insufficient usable evidence. It cannot rule out a dependency or an outage.
+
+| Relationship | Evidence and interpretation |
+| --- | --- |
+| `selects` | Kubernetes Service and pod list results from the same source and namespace. All terms of a nonempty selector match. This does not show readiness, endpoints or traffic. |
+| `runs_on` | A listed pod names its assigned node. |
+| `owned_by` | A pod description names its owner. A ReplicaSet name does not establish the Deployment name. |
+| `scaled_by` | A workload is the explicit target of an HPA in the capacity read. |
+| `calls` or `sends_to` | A client and server or producer and consumer span pair in one trace read. Both start inside the incident window, share a trace ID and have an unambiguous parent relationship. |
+| `uses_type` | A client or messaging span explicitly identifies a recognized database or messaging technology. The node is scoped to the reporting service. It cannot identify a particular backend instance. |
+
+Kubernetes results are current snapshots. Tempo trace detail and Grafana trace results need actual spans with usable IDs, timestamps, service names and kinds. A trace search summary alone is insufficient. Trace services are grouped by service name within the selected source. Use an environment-specific source to avoid name collisions. Spans from separate sources are never joined by name.
+
+The graph keeps up to 128 connected nodes and 256 distinct edges. Check `truncated` for graph limits and `partial_evidence` for partial mapping reads. Existing connector and payload limits also apply. The model receives up to five direct relationships per contributing read. Follow-up checks and independent evidence are still required to establish impact or a likely cause.

@@ -40,6 +40,7 @@ class Policy(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     enabled: bool = True
+    dependency_map: bool = True
     require_source: bool = False
     confirm_reads: bool = False
     allowed_sources: list[str] | None = None
@@ -76,6 +77,7 @@ class Options:
     tools: tuple[str, ...] = ()
     confirm_reads: bool = False
     correlate_within: int | None = None
+    no_dependency_map: bool = False
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,7 @@ class Scope:
     policy: Policy = field(repr=False)
     confirm_reads: bool
     correlate_within: int
+    dependency_map: bool
 
     def public(self) -> dict[str, Any]:
         return {
@@ -95,6 +98,7 @@ class Scope:
             "tools": [tool.name for tool in self.tools],
             "max_reads": self.reads,
             "correlate_within": self.correlate_within,
+            "dependency_map": self.dependency_map,
             "max_minutes": self.policy.max_minutes,
             "require_source": self.policy.require_source,
             "confirm_reads": self.confirm_reads,
@@ -211,4 +215,5 @@ def select_scope(resolved: Catalog, end: datetime, minutes: int, options: Option
         policy,
         options.confirm_reads or policy.confirm_reads,
         gap,
+        policy.dependency_map and not options.no_dependency_map,
     )

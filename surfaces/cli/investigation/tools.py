@@ -98,19 +98,6 @@ DIAGNOSTICS = {
         ("action", "trace_id", "service", "span_name", "min_duration_ms", "max_duration_ms"),
         ("traces", "spans", "services", "span_names"),
         "time_range_minutes",
-        columns={
-            "spans": (
-                "name",
-                "start_time_unix_nano",
-                "span_id",
-                "parent_span_id",
-                "trace_id",
-                "service_name",
-                "duration_ms",
-                "status_code",
-                "kind",
-            )
-        },
     ),
     "kubernetes_list_pods": Diagnostic(("label_selector",), ("pods",)),
     "kubernetes_get_pod_logs": Diagnostic(

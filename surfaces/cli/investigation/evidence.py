@@ -18,8 +18,10 @@ from core.tool import (
 from infrastructure.observability.trace.redaction import redact_sensitive
 from infrastructure.safety.guardrails import get_guardrail_evaluator
 from infrastructure.safety.terminal_output import strip_terminal_controls
+from surfaces.cli.investigation.dependencies import DependencyMap
 from surfaces.cli.investigation.signals import signals
 from surfaces.cli.investigation.tools import DIAGNOSTICS, Diagnostic
+from surfaces.cli.investigation.trace_dependencies import project_span, project_traces
 
 _SECRET = re.compile(
     r"(?i)\b(?:(?:bearer|basic)\s+|(?:password|passwd|api[_-]?key|authorization|secret|token)\s*[:=]\s*(?:(?:bearer|basic)\s+)?)[^\s,;]+"
@@ -32,7 +34,9 @@ def clean(text: str) -> str:
     return get_guardrail_evaluator().apply(_SECRET.sub("[redacted]", safe))
 
 
-def _observations(policy: Diagnostic, raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+def _observations(
+    policy: Diagnostic, raw: dict[str, Any], mapping: bool = False
+) -> tuple[dict[str, Any], bool]:
     """Limit result sizes and expose only selected columns from rich API records."""
     data: dict[str, Any] = {}
     partial = False
@@ -45,7 +49,13 @@ def _observations(policy: Diagnostic, raw: dict[str, Any]) -> tuple[dict[str, An
             if len(value) > 100:
                 partial = True
                 value = value[:100]
-            if columns:
+            if key == "spans":
+                value = [project_span(row, mapping) for row in value if isinstance(row, dict)]
+                value = [row for row in value if row]
+            elif key == "traces":
+                value, trimmed = project_traces(value, mapping)
+                partial = partial or trimmed
+            elif columns:
                 value = [
                     {
                         k: row[k]
@@ -95,8 +105,10 @@ class EvidenceLedger:
         sources: dict[str, str] | None = None,
         confirm: ConfirmRead | None = None,
         timeline: IncidentTimeline | None = None,
+        dependencies: DependencyMap | None = None,
     ) -> None:
         self.timeline = timeline
+        self.dependencies = dependencies
         self.sources = sources
         self.confirm = confirm
         self.denied: list[dict[str, str]] = []
@@ -151,7 +163,7 @@ class EvidenceLedger:
             and raw.get("success", True)
         ):
             policy = DIAGNOSTICS[name]
-            data, capped = _observations(policy, raw)
+            data, capped = _observations(policy, raw, self.dependencies is not None)
             state = "empty"
             if data:
                 counts = {k: len(v) for k, v in data.items()}
@@ -197,6 +209,14 @@ class EvidenceLedger:
                 )
                 if links:
                     message["related"] = links[:3]
+        if (
+            self.dependencies is not None
+            and state in {"observed", "partial"}
+            and record["id"] not in self.repeated
+        ):
+            edges = self.dependencies.observe(record, payload)
+            if edges:
+                message["dependencies"] = edges
         self.records.append(record)
         content = json.dumps(message, ensure_ascii=False)
         return ToolExecutionPatch(content=content, details=record, is_error=state == "unavailable")
