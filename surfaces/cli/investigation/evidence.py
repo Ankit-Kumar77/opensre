@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Any
 
 from core.domain.correlation.incident_timeline import IncidentTimeline
@@ -28,9 +29,20 @@ _SECRET = re.compile(
 )
 
 
+_CREDENTIALS = re.compile(
+    r"""(?ix)
+    -----BEGIN\s+[\w ]*PRIVATE\s+KEY-----.*?(?:-----END\s+[\w ]*PRIVATE\s+KEY-----|\Z)
+    |\b[a-z][a-z0-9+.-]*://[^/\s@]+@[^\s]+
+    |\b(?:gh[pousr]_|github_pat_|sk-)[a-z0-9_-]{12,}
+    |["']?[\w.-]{0,96}(?:password|passwd|api[_-]?key|secret|token|authorization|cookie)["']?\s*[:=]\s*(?:"[^"\n]*"|'[^'\n]*'|(?:bearer\s+|basic\s+)?[^\s,;]+)
+    """,
+    re.DOTALL,
+)
+
+
 def clean(text: str) -> str:
     """Apply local redaction and the operator's configured guardrails."""
-    safe = strip_terminal_controls(text, keep_whitespace=True)
+    safe = _CREDENTIALS.sub("[redacted]", strip_terminal_controls(text, keep_whitespace=True))
     return get_guardrail_evaluator().apply(_SECRET.sub("[redacted]", safe))
 
 
@@ -77,12 +89,20 @@ def _observations(
     return data, partial
 
 
+def _filter_values(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _filter_values(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_filter_values(row) for row in value]
+    return clean(value) if isinstance(value, str) else value
+
+
 def _payload(data: dict[str, Any]) -> tuple[str, bool]:
     """Keep complete rows for correlation when a result exceeds the text budget."""
-    safe = redact_sensitive(data)
+    safe = _filter_values(redact_sensitive(data))
     shortened = False
     while True:
-        payload = clean(json.dumps(safe, default=str, ensure_ascii=False))
+        payload = json.dumps(safe, default=str, ensure_ascii=False, allow_nan=False)
         if len(payload) <= 12000:
             return payload, shortened
         rows = [value for value in safe.values() if isinstance(value, list) and len(value) > 1]
@@ -111,6 +131,7 @@ class EvidenceLedger:
         self.dependencies = dependencies
         self.sources = sources
         self.confirm = confirm
+        self._started: dict[str, float] = {}
         self.denied: list[dict[str, str]] = []
         self._seen: set[int] = set()
         self.repeated: set[str] = set()
@@ -130,11 +151,17 @@ class EvidenceLedger:
             return BeforeToolCallResult(blocked=True, reason="Diagnostic arguments too long.")
         name = request.tool_call.name
         source = self.sources[name] if self.sources is not None else request.source
-        if self.confirm is not None and not self.confirm(source, name, clean(arguments)):
-            self.denied.append({"tool": name, "source": source})
-            return BeforeToolCallResult(
-                blocked=True, reason="Operator denied this read. Do not retry it."
-            )
+        if self.confirm is not None:
+            try:
+                approved = self.confirm(source, name, clean(arguments))
+            except Exception:
+                approved = False
+            if approved is not True:
+                self.denied.append({"tool": name, "source": source})
+                return BeforeToolCallResult(
+                    blocked=True, reason="Operator denied this read. Do not retry it."
+                )
+        self._started[request.tool_call.id] = monotonic()
         return None
 
     def after(
@@ -145,7 +172,12 @@ class EvidenceLedger:
         try:
             return self._record(request, result)
         except Exception:
-            return self._record(request, ToolExecutionResult(content="", is_error=True))
+            try:
+                return self._record(request, ToolExecutionResult(content="", is_error=True))
+            except Exception:
+                return ToolExecutionPatch(
+                    content="Diagnostic unavailable.", details={}, is_error=True
+                )
 
     def _record(
         self, request: ToolExecutionRequest, result: ToolExecutionResult
@@ -178,6 +210,10 @@ class EvidenceLedger:
                 )
                 state = "partial" if partial else "observed"
         record: dict[str, Any] = {
+            "duration_ms": max(
+                0,
+                round((monotonic() - self._started.pop(request.tool_call.id, monotonic())) * 1000),
+            ),
             "counts": counts,
             "id": f"E{len(self.records) + 1}",
             "source": self.sources[name] if self.sources is not None else request.source,
@@ -194,6 +230,8 @@ class EvidenceLedger:
             if signature in self._seen:
                 self.repeated.add(record["id"])
             self._seen.add(signature)
+        # A tool cannot manufacture an evidence ID in a log or annotation.
+        payload = re.sub(r"\[E(\d+)\]", r"[external E\1]", payload)
         message: dict[str, Any] = {"record": record, "observations": payload}
         if (
             self.timeline is not None

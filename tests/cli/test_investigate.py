@@ -86,6 +86,16 @@ def test_read_loop_and_citations(monkeypatch: pytest.MonkeyPatch) -> None:
     assert [r["status"] for r in report["evidence"]] == ["observed", "unavailable", "empty"]
     assert report["status"] == "reported"
     assert report["assessment"]["summary"] == "Exporter up [E1]"
+    metrics = report["metrics"]
+    assert metrics["model_requests"] == metrics["model_responses"] >= 2
+    assert metrics["unavailable_reads"] == 1 and metrics["usage"]["input_tokens"] is None
+    assert set(metrics["rejected_fields"]) == {
+        "timeline",
+        "impact",
+        "probable_cause",
+        "remediation",
+    }
+    assert all(row["duration_ms"] >= 0 for row in report["evidence"])
     assert report["evidence"][0]["timing"] == "no_event_time"
     assert not report["timeline"]["events"]
     assert "sensitive" not in str(report)
@@ -161,3 +171,25 @@ def test_guardrail_failure_cannot_fall_through_to_raw_evidence(
     assert len(ledger.records) == 16
     assert all(r.is_error and "sensitive" not in str(r) for r in results)
     assert "budget" in str(results[-1].content)
+
+
+def test_reject_ambiguous_reports_and_redact_before_citation_validation() -> None:
+    from surfaces.cli.investigation.evidence import _payload
+
+    records = [{"status": "observed", "id": "E1"}]
+    for text in (
+        '{"summary":"one [E1]","summary":"other [E1]"}',
+        '{"summary":"one [E1] [E2,E3]"}',
+        '{"summary":"token=hidden[E1]"}',
+    ):
+        assert not service._assessment(text, records)
+    payload, _ = _payload(
+        {
+            "logs": [
+                {
+                    "message": '{"client_secret": "private value"} https://name:pass@internal.invalid/path'
+                }
+            ]
+        }
+    )
+    assert json.loads(payload)["logs"] and "private" not in payload and "name:pass" not in payload

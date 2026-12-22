@@ -20,6 +20,7 @@ from surfaces.cli.investigation.evidence import ConfirmRead, EvidenceLedger, cle
 from surfaces.cli.investigation.history import analyze, prepare
 from surfaces.cli.investigation.hypotheses import Review, document, probable_cause
 from surfaces.cli.investigation.incident_memory import prepare_memory
+from surfaces.cli.investigation.monitoring import RunMetrics
 from surfaces.cli.investigation.scope import Catalog, Options, ScopeError, select_scope
 from surfaces.cli.investigation.storage.database import IncidentError
 from surfaces.cli.investigation.tools import connector
@@ -66,11 +67,14 @@ def _assessment(text: str, records: list[dict[str, Any]]) -> dict[str, str]:
         if key == "probable_cause":
             continue
         value = report.get(key)
-        if not isinstance(value, str) or not value.strip():
+        if not isinstance(value, str) or not value.strip() or len(value) > 2000:
             continue
-        refs = set(_REFERENCE.findall(value))
+        safe = clean(value)
+        refs = set(_REFERENCE.findall(safe))
+        if "[E" in _REFERENCE.sub("", safe):
+            continue
         if refs <= valid and (refs or key == "uncertainty"):
-            accepted[key] = clean(value)
+            accepted[key] = safe
     return accepted if "summary" in accepted else {}
 
 
@@ -82,6 +86,7 @@ def investigate(
     options: Options = Options(),
     confirm: ConfirmRead | None = None,
 ) -> dict[str, Any]:
+    metrics = RunMetrics()
     end = datetime.now(UTC)
     if options.history.query:
         end = end.replace(microsecond=0)
@@ -123,6 +128,7 @@ def investigate(
     )
     review = Review(ledger, {t.name for t in scope.tools})
     report: dict[str, Any] = {
+        "metrics": metrics.summary([]),
         "start_utc": start,
         "end_utc": end.isoformat(),
         "status": "inconclusive",
@@ -180,6 +186,7 @@ def investigate(
                 tools=scope.tools,
                 resolved_integrations=scope.configs,
                 max_iterations=10,
+                provider_hooks=metrics.hooks(),
                 goal=review.goal(),
                 tool_hooks=ToolExecutionHooks(
                     before_tool_call=ledger.before, after_tool_call=ledger.after
@@ -194,12 +201,18 @@ def investigate(
         )
         return report
     finally:
+        report["metrics"] = metrics.summary(ledger.records)
         report["timeline"] = timeline.report()
         if dependencies:
             report["dependency_map"] = dependencies.report(options.dependency_focus)
         report["reads_used"] = scope.reads - ledger.remaining
         report["sources_used"] = sorted({row["source"] for row in ledger.records})
     findings = _assessment(result.final_text, ledger.records)
+    draft = document(result.final_text)
+    report["metrics"]["rejected_fields"] = [
+        key for key in SECTIONS if draft.get(key) and key not in findings
+    ]
+    report["metrics"]["iterations"] = result.llm_iterations_used
     if not findings or result.hit_iteration_cap or result.cancelled:
         report["message"] = (
             "Insufficient evidence or no valid cited summary. Check data access, model tool support and time range."
@@ -207,6 +220,10 @@ def investigate(
         return report
     hypotheses = review.results(result.final_text)
     cause = probable_cause(hypotheses)
+    report["metrics"]["hypotheses_checked"] = len(hypotheses)
+    report["metrics"]["supported_hypotheses"] = sum(
+        row["status"] == "supported" for row in hypotheses
+    )
     if cause:
         findings["probable_cause"] = cause
     else:

@@ -9,9 +9,20 @@ from core.agent.goals import Goal, GoalObservation
 from surfaces.cli.investigation.evidence import EvidenceLedger, clean
 
 
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate field")
+    return result
+
+
 def document(text: str) -> dict[str, Any]:
+    if not isinstance(text, str) or len(text) > 65536:
+        return {}
     try:
-        report = json.loads(text.strip().removeprefix("```json").removesuffix("```"))
+        report = json.loads(
+            text.strip().removeprefix("```json").removesuffix("```"), object_pairs_hook=_unique
+        )
     except (ValueError, RecursionError):
         return {}
     return report if isinstance(report, dict) else {}

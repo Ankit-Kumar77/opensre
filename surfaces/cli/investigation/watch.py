@@ -81,6 +81,7 @@ class WatchPlan:
             "status": report["status"],
             "alerts": group.count,
             "reads": report["reads_used"],
+            "metrics": report["metrics"],
             "save": memory.get("save", "skipped"),
             "incident_id": memory.get("id"),
         }

@@ -105,6 +105,15 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
     if scope := report.get("scope"):
         click.echo(f"Permitted sources / {', '.join(scope['sources']) or 'none'}")
         click.echo(f"Reads / {report['reads_used']} of {scope['max_reads']}")
+    if metrics := report.get("metrics"):
+        click.echo(
+            f"Run / {metrics['duration_ms']} ms / {metrics['model_requests']} model requests"
+        )
+        click.echo(
+            f"Reads / {metrics['unavailable_reads']} unavailable / {metrics['partial_reads']} partial"
+        )
+        if metrics.get("rejected_fields"):
+            click.echo("Rejected fields / " + ", ".join(metrics["rejected_fields"]))
     for denial in report.get("denied_reads", []):
         click.echo(f"Denied / {denial['source']} / {denial['tool']}")
     if report.get("message"):

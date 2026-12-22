@@ -359,3 +359,21 @@ def test_matching_policy_bounds_preview_and_prevents_resolution(
         policy.write_text(f"max_correlation_seconds={invalid}")
         with pytest.raises(ScopeError):
             select_scope(_catalog(), datetime.now(UTC), 10, Options())
+
+
+def test_broken_confirmation_is_denied_without_leaking_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*_args: str) -> bool:
+        raise RuntimeError("private-confirmation-error")
+
+    monkeypatch.setattr(service, "default_llm_factory", ScriptedModel)
+    monkeypatch.setattr(MetricsEndpoint, "fetch", lambda *_: pytest.fail("unapproved read"))
+    report = service.investigate(
+        "inspect", 30, _catalog(), options=Options(confirm_reads=True), confirm=broken
+    )
+    assert (
+        report["denied_reads"]
+        and not report["evidence"]
+        and "private-confirmation-error" not in str(report)
+    )
