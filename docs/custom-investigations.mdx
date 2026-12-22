@@ -554,11 +554,25 @@ These metrics readers reject redirects, compressed responses and responses over 
 
 The model chooses relevant tools and proposes up to three candidate causes. Each proposal needs an evidence basis, an observable prediction and a permitted tool to test it. Within the same run, the agent is asked to check those predictions and seek counterevidence. Both stages share a single read and iteration budget.
 
-- **Supported** requires an observed basis from a different tool and a fresh, observed read from the proposed test tool. Repeating an identical observed request or citing only partial evidence cannot establish support.
-- **Challenged** means the model cited contrary observations. **Conflicting** means it cited evidence on both sides.
-- **Unverified** means the check was missing, incomplete or invalid. A single tool can still provide useful observations.
+- **Supported** requires an observed basis from a different tool and a fresh, observed read from the proposed test tool that the model cites as support.
+- **Challenged** requires the same checks on contrary evidence. A missing response or a partial result alone cannot rule out a rival.
+- **Conflicting** means the model cited observations on both sides.
+- **Unverified** means the check was missing, incomplete or invalid.
 
-A probable cause and cause-specific remediation are withheld unless exactly one candidate is supported. Evidence IDs, tool choices and timing are checked by the CLI. The model interprets the observations. Two tools can share the same backend, and a supported hypothesis can still be wrong. Confirm the diagnosis before acting. No remediation is run.
+A citation flagged as a baseline, a repeated read or outside the investigation window prevents the candidate from being supported or challenged. Snapshots without event timestamps can still qualify. Check their relevance to the incident time manually.
+
+If you configure `[correlation_domains]`, all sources cited together for support or a challenge must share a configured domain. This applies even if timeline matching is disabled. Two tools from the same source can still qualify without a domain entry. Omitting the table leaves cross-source checks unrestricted within the selected scope.
+
+For a completed observation report, use `--json` and inspect `metrics.rca_decision` alongside `hypotheses`.
+
+| Decision | What to check next |
+| --- | --- |
+| `probable` | Exactly one candidate has support and every other accepted candidate was challenged. Verify the cited observations before acting. |
+| `multiple_supported` | Several predictions matched. Look for a check that distinguishes the candidates. |
+| `unresolved_alternatives` | One candidate has support. Inspect the conflicting or unverified alternatives and any missing reads. |
+| `no_support` | No candidate passed. Check source availability, time range and evidence quality. |
+
+Only `probable` allows a probable cause and advisory remediation in the assessment. The CLI checks the evidence references and tool choices. The model interprets the observations and may miss a competing cause. Two tools may share a backend. No remediation runs automatically.
 
 ## Review the report
 
