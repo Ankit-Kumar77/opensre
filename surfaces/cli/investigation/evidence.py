@@ -20,6 +20,7 @@ from infrastructure.observability.trace.redaction import redact_sensitive
 from infrastructure.safety.guardrails import get_guardrail_evaluator
 from infrastructure.safety.terminal_output import strip_terminal_controls
 from surfaces.cli.investigation.dependencies import DependencyMap
+from surfaces.cli.investigation.limits import RunLimits
 from surfaces.cli.investigation.signals import signals
 from surfaces.cli.investigation.tools import DIAGNOSTICS, Diagnostic
 from surfaces.cli.investigation.trace_dependencies import project_span, project_traces
@@ -127,7 +128,9 @@ class EvidenceLedger:
         timeline: IncidentTimeline | None = None,
         dependencies: DependencyMap | None = None,
         authorized: Callable[[], bool] | None = None,
+        limits: RunLimits | None = None,
     ) -> None:
+        self.limits = limits
         self.timeline = timeline
         self.dependencies = dependencies
         self.sources = sources
@@ -153,6 +156,16 @@ class EvidenceLedger:
             return BeforeToolCallResult(blocked=True, reason="Diagnostic arguments too long.")
         name = request.tool_call.name
         source = self.sources[name] if self.sources is not None else request.source
+        if self.limits:
+            if self.limits.expired():
+                return BeforeToolCallResult(
+                    blocked=True, terminate=True, reason="Investigation deadline reached."
+                )
+            if self.limits.blocked(source):
+                return BeforeToolCallResult(
+                    blocked=True,
+                    reason="Source unavailable for this run. Use other permitted sources.",
+                )
         if self.confirm is not None:
             try:
                 approved = self.confirm(
@@ -169,6 +182,10 @@ class EvidenceLedger:
             self.denied.append({"tool": name, "source": source})
             return BeforeToolCallResult(
                 blocked=True, terminate=True, reason="Policy changed. Stop the investigation."
+            )
+        if self.limits and self.limits.expired():
+            return BeforeToolCallResult(
+                blocked=True, terminate=True, reason="Investigation deadline reached."
             )
         self._started[request.tool_call.id] = monotonic()
         return None
@@ -194,7 +211,12 @@ class EvidenceLedger:
         self, request: ToolExecutionRequest, result: ToolExecutionResult
     ) -> ToolExecutionPatch:
         name = request.tool_call.name
-        raw = result.details
+        elapsed = max(0.0, monotonic() - self._started.pop(request.tool_call.id, monotonic()))
+        late = self.limits is not None and (
+            self.limits.expired()
+            or (self.limits.read_seconds is not None and elapsed >= self.limits.read_seconds)
+        )
+        raw = None if late else result.details
         state = "unavailable"
         payload = ""
         counts: dict[str, int] = {}
@@ -221,10 +243,7 @@ class EvidenceLedger:
                 )
                 state = "partial" if partial else "observed"
         record: dict[str, Any] = {
-            "duration_ms": max(
-                0,
-                round((monotonic() - self._started.pop(request.tool_call.id, monotonic())) * 1000),
-            ),
+            "duration_ms": round(elapsed * 1000),
             "counts": counts,
             "id": f"E{len(self.records) + 1}",
             "source": self.sources[name] if self.sources is not None else request.source,
@@ -232,6 +251,8 @@ class EvidenceLedger:
             "collected_utc": datetime.now(UTC).isoformat(),
             "status": state,
         }
+        if late:
+            record["timed_out"] = True
         period = request.arguments.get("_history_period")
         if period in ("day", "week"):
             record["timing"] = "baseline"
@@ -283,6 +304,8 @@ class EvidenceLedger:
             edges = self.dependencies.observe(record, payload)
             if edges:
                 message["dependencies"] = edges
+        if self.limits:
+            self.limits.observe(record["source"], state)
         self.records.append(record)
         content = json.dumps(message, ensure_ascii=False)
         return ToolExecutionPatch(content=content, details=record, is_error=state == "unavailable")

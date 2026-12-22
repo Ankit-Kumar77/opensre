@@ -40,7 +40,19 @@ class RunMetrics:
             )
 
     def summary(self, records: list[dict[str, Any]]) -> dict[str, Any]:
+        by_source: dict[str, dict[str, int]] = {}
+        for row in records:
+            stats = by_source.setdefault(
+                row["source"],
+                {"reads": 0, "unavailable": 0, "timed_out": 0, "total_ms": 0, "max_ms": 0},
+            )
+            stats["reads"] += 1
+            stats["unavailable"] += int(row["status"] == "unavailable")
+            stats["timed_out"] += int(row.get("timed_out", False))
+            stats["total_ms"] += row["duration_ms"]
+            stats["max_ms"] = max(stats["max_ms"], row["duration_ms"])
         return {
+            "by_source": by_source,
             "duration_ms": round((monotonic() - self.start) * 1000),
             "model_requests": self.requests,
             "model_responses": self.responses,

@@ -57,6 +57,9 @@ class Policy(BaseModel):
     allowed_sources: list[str] | None = None
     allowed_tools: list[str] | None = None
     max_reads: int = Field(default=16, ge=1, le=16)
+    max_run_seconds: int | None = Field(default=None, ge=1, le=86400)
+    max_read_seconds: int | None = Field(default=None, ge=1, le=3600)
+    max_source_failures: int = Field(default=3, ge=1, le=16)
     max_minutes: int = Field(default=1440, ge=1, le=1440)
     max_correlation_seconds: int = Field(default=300, ge=0, le=3600)
 
@@ -151,6 +154,9 @@ class Scope:
             "sources": sorted(self.names.values()),
             "tools": [tool.name for tool in self.tools],
             "max_reads": self.reads,
+            "max_run_seconds": self.policy.max_run_seconds,
+            "max_read_seconds": self.policy.max_read_seconds,
+            "max_source_failures": self.policy.max_source_failures,
             "correlate_within": self.correlate_within,
             "dependency_map": self.dependency_map,
             "max_minutes": self.policy.max_minutes,

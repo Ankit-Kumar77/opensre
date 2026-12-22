@@ -13,6 +13,7 @@ from core.agent_harness.runtime import (
     build_agent,
     default_llm_factory,
 )
+from core.agent_harness.turns.host_cancel import cancel_tool_resources
 from core.domain.correlation.incident_timeline import IncidentTimeline
 from core.tool import ToolExecutionHooks
 from surfaces.cli.investigation.dependencies import DependencyMap
@@ -20,6 +21,7 @@ from surfaces.cli.investigation.evidence import ConfirmRead, EvidenceLedger, cle
 from surfaces.cli.investigation.history import analyze, prepare
 from surfaces.cli.investigation.hypotheses import Review, document, probable_cause
 from surfaces.cli.investigation.incident_memory import prepare_memory
+from surfaces.cli.investigation.limits import RunLimits
 from surfaces.cli.investigation.monitoring import RunMetrics
 from surfaces.cli.investigation.scope import Catalog, Options, ScopeError, load_policy, select_scope
 from surfaces.cli.investigation.storage.database import IncidentError
@@ -112,6 +114,9 @@ def investigate(
             if scope.policy.correlation_domains is None
             else {name: scope.policy.correlation_domains.get(name) for name in scope.inventory},
             "max_reads": scope.reads,
+            "max_run_seconds": scope.policy.max_run_seconds,
+            "max_read_seconds": scope.policy.max_read_seconds,
+            "max_source_failures": scope.policy.max_source_failures,
             "correlate_within": scope.correlate_within,
             "dependency_map": scope.dependency_map,
             "max_minutes": scope.policy.max_minutes,
@@ -137,6 +142,12 @@ def investigate(
         except ScopeError:
             return False
 
+    limits = RunLimits(
+        metrics.start,
+        run_seconds=scope.policy.max_run_seconds,
+        read_seconds=scope.policy.max_read_seconds,
+        failures=scope.policy.max_source_failures,
+    )
     ledger = EvidenceLedger(
         scope.reads,
         {t.name: scope.names[connector(t)] for t in scope.tools},
@@ -144,6 +155,7 @@ def investigate(
         timeline=timeline,
         dependencies=dependencies,
         authorized=authorized,
+        limits=limits,
     )
     review = Review(ledger, {t.name for t in scope.tools}, domains=scope.policy.correlation_domains)
     report: dict[str, Any] = {
@@ -202,6 +214,8 @@ def investigate(
             )
         if not authorized():
             raise ScopeError("Policy changed before investigation.")
+        if limits.expired():
+            return report
         agent = build_agent(
             AgentConfig(
                 llm=default_llm_factory(),
@@ -210,6 +224,7 @@ def investigate(
                 resolved_integrations=scope.configs,
                 max_iterations=10,
                 provider_hooks=metrics.hooks(),
+                tool_resources=cancel_tool_resources(limits.expired),
                 goal=review.goal(),
                 tool_hooks=ToolExecutionHooks(
                     before_tool_call=ledger.before, after_tool_call=ledger.after
@@ -225,6 +240,12 @@ def investigate(
         return report
     finally:
         report["metrics"] = metrics.summary(ledger.records)
+        report["metrics"].update(limits.summary())
+        if report["metrics"]["deadline_exceeded"] and report["status"] != "error":
+            report.update(
+                status="inconclusive",
+                message="Investigation deadline reached. Review the collected evidence.",
+            )
         report["timeline"] = timeline.report()
         if dependencies:
             report["dependency_map"] = dependencies.report(options.dependency_focus)
@@ -234,6 +255,8 @@ def investigate(
         report.update(
             status="error", message="Policy changed. Review permissions before investigating again."
         )
+        return report
+    if report["metrics"]["deadline_exceeded"]:
         return report
     findings = _assessment(result.final_text, ledger.records)
     draft = document(result.final_text)
