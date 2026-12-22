@@ -299,6 +299,39 @@ The watcher still needs a listener token. The alert match controls admission ind
 - Messages are limited to 512 characters. Common credential patterns suppress the line text. Emails and IP addresses in messages are masked. Treat remaining text and identifiers as potentially sensitive. The configured model can receive log content. Use only approved sources and models.
 - Selected labels, UTC timestamps, severity and structured trace IDs can link observations to other sources. The incident timeline and saved summaries omit raw log rows. A timeout observation alone cannot establish its cause.
 
+### HTTP, TCP and TLS diagnostics
+
+Choose one approved health endpoint. The `endpoint_check` tool accepts no arguments. Chat, investigations and alert runs use the configured destination, port, path and protocol. Start with a safe read-only path that supports HTTP HEAD. Setup and verification both make a real connection.
+
+Use interactive setup or set `ENDPOINT_PROBE_URL` (required) and `ENDPOINT_PROBE_IP` (required for hostnames, optional for literal IP URLs). For example, for `https://app.example/ready` supply the IP of the specific backend you want to test. Replace the example with your own endpoint. The probe connects directly to that IP and uses the URL hostname for the HTTP Host header and TLS identity. If the backend moves, update the pin. Use the DNS connector separately to investigate name resolution.
+
+| URL form | What is measured |
+| --- | --- |
+| `tcp://host:port` | TCP connection time. No application data is sent. |
+| `tls://host:port` | TCP plus immediate TLS negotiation, certificate validation, negotiated TLS version and leaf certificate expiry. No STARTTLS. |
+| `http://host/ready` | TCP plus HTTP HEAD timing and status. Port defaults to 80. |
+| `https://host/ready` | TCP, verified TLS and HTTP HEAD on the same connection. Port defaults to 443. |
+
+```bash
+uv run --frozen opensre integrations setup endpoint_probe
+uv run --frozen opensre integrations verify endpoint_probe
+uv run --frozen opensre investigate --source endpoint_probe --list-sources
+uv run --frozen opensre investigate --source endpoint_probe --confirm-reads "Check the configured endpoint. Which stage failed? Report timing, certificate expiry and HTTP status when available."
+```
+
+**Interpret the result by stage.** A completed check means the selected protocol responded. HTTP verification can pass with a service error. Only a 2xx status sets `http_success` to true. A 405 may mean HEAD is unsupported. Redirects are reported without following them. A TCP connection alone cannot establish application health.
+
+- Each check makes one connection with a shared five-second network budget. Timings are milliseconds for each completed stage. HTTP timing ends at the final response headers. The probe caps response reads at 32 KiB and returns no headers or body.
+- TLS uses the Python runtime's default trust store and checks the URL identity. A rejected certificate stops the check before HTTP. Review the verification code. Expiry in UTC and whole days remaining are available only after a verified handshake.
+- Use a simple ASCII path. Credentials, query strings, fragments, percent escapes, dot segments and link-local destinations are rejected. TCP and TLS URLs require explicit ports and no path. Bracket IPv6 literals in the URL. Enter the pinned IP without brackets.
+- No authentication, proxy, redirect following or automatic retry is used. Limit network access to approved services. A single observation cannot establish sustained availability.
+
+For alert-driven checks, configure the listener token, replace the sample match and validate the policy first.
+
+```bash
+uv run --frozen opensre incidents --source endpoint_probe watch --tool endpoint_check --match cluster=east --port 9099 --check
+```
+
 ### DNS diagnostics
 
 Use `dns_lookup` to check one exact hostname and one record type against up to three resolvers. The tool takes no arguments. Setup fixes the question and destinations for chat, investigations and alert-driven runs. It sends ordinary DNS queries on port 53, first over UDP and then over TCP if the reply is truncated. Choose only resolvers authorized to receive this name. The queried name and returned records can appear in model evidence.
