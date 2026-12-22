@@ -15,6 +15,7 @@ import dns.query
 import dns.rrset
 import pytest
 
+from config.constants.aws import AWS_DIAGNOSTICS_ENV
 from core.domain.correlation.incident_timeline import IncidentTimeline
 from core.llm.types import ToolCall
 from core.tool import ToolExecutionHooks, availability_view
@@ -518,3 +519,42 @@ def test_terraform_plan_scope_and_correlation(
     assert not signals(json.loads(_run(sources, tools[0].name).content)["observations"])
     path.write_text("private", encoding="utf8")
     assert _run(sources, tools[0].name).details["status"] == "unavailable"
+
+
+def test_selected_aws_tools_and_injection(monkeypatch: pytest.MonkeyPatch) -> None:
+    sources = _resolve(
+        {"aws": {"region": "us-west-2", "access_key_id": "fixture", "secret_access_key": "private"}}
+    )
+    policy = {
+        "account": "123456789012",
+        "region": "us-west-2",
+        "targets": {"ec2": "i-01234567", "eks": "checkout"},
+    }
+    monkeypatch.setenv(AWS_DIAGNOSTICS_ENV, json.dumps(policy))
+    tools = diagnostic_tools(sources, datetime.now(UTC), 30)
+    assert {t.name for t in tools} == {"aws_ec2_status", "aws_eks_health"}
+    for key in (
+        "scope",
+        "operation",
+        "credentials",
+        "region",
+        "target",
+        "role_arn",
+        "account",
+        "endpoint_url",
+    ):
+        assert tools[0].validate_public_input({key: "override"})
+    with patch("integrations.aws.diagnostics.verified_client") as factory:
+        client = factory.return_value
+        client.describe_cluster.return_value = {
+            "cluster": {"name": "checkout", "status": "ACTIVE", "endpoint": "private"}
+        }
+        result = _run(sources, "aws_eks_health")
+        assert result.details["status"] == "observed" and "private" not in result.content
+        client.describe_cluster.assert_called_once_with(name="checkout")
+        client.close.assert_called_once()
+        factory.side_effect = PermissionError("private")
+        failure = _run(sources, "aws_ec2_status")
+        assert failure.details["status"] == "unavailable" and "private" not in failure.content
+    monkeypatch.delenv(AWS_DIAGNOSTICS_ENV)
+    assert not diagnostic_tools(sources, datetime.now(UTC), 30)

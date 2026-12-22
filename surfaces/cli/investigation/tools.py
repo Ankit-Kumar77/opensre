@@ -34,6 +34,11 @@ _APPLICATION_FIELDS = (
 
 
 DIAGNOSTICS = {
+    "aws_ec2_status": Diagnostic((), ("health",), context=("region", "kind")),
+    "aws_eks_health": Diagnostic((), ("health",), context=("region", "kind")),
+    "aws_rds_health": Diagnostic((), ("health",), context=("region", "kind")),
+    "aws_target_health": Diagnostic((), ("health",), context=("region", "kind")),
+    "aws_scaling_health": Diagnostic((), ("health",), context=("region", "kind")),
     "dns_lookup": Diagnostic((), ("checks",), context=("hostname", "record_type", "comparison")),
     "endpoint_check": Diagnostic((), ("checks",)),
     "nginx_metrics": Diagnostic(("focus",), ("samples",), context=("scrape_failed",)),
