@@ -34,6 +34,7 @@ _APPLICATION_FIELDS = (
 
 
 DIAGNOSTICS = {
+    "linux_host_metrics": Diagnostic(("focus",), ("samples",)),
     "aerospike_metrics": Diagnostic(("metric", "focus"), ("samples",)),
     "opentelemetry_metrics": Diagnostic(("metric", "focus"), ("samples",)),
     "yugabytedb_metrics": Diagnostic(("metric", "focus"), ("samples",)),

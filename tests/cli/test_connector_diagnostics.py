@@ -282,3 +282,27 @@ def test_hpa_limits_and_conditions() -> None:
         )
         result = _run(sources, "kubernetes_capacity", resource="hpa")
         assert result.details["status"] == "observed" and "TooManyReplicas" in result.content
+
+
+def test_linux_host_scoped_reads_and_partial_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fetch(endpoint: MetricsEndpoint, path: str) -> bytes:
+        assert endpoint.base_url == "https://exporter.invalid" and path == "/metrics"
+        return b'node_load1 2.5\nnode_memory_MemAvailable_bytes 50\nnode_memory_MemTotal_bytes 200\nnode_uname_info{nodename="hidden"} 1\n'
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    sources = _resolve(
+        {"linux_host": {"base_url": "https://exporter.invalid", "bearer_token": "hidden"}}
+    )
+    name = "linux_host_metrics"
+    tool = next(t for t in diagnostic_tools(sources, datetime.now(UTC), 30) if t.name == name)
+    for key in ("endpoint", "url", "command", "metric", "token"):
+        assert tool.validate_public_input({key: "hidden"})
+    result = _run(sources, name, focus="memory")
+    assert result.details["status"] == "observed" and "hidden" not in result.content
+    samples = json.loads(json.loads(result.content)["observations"])["samples"]
+    assert {s["metric"]: s["value"] for s in samples} == {
+        "node_memory_MemAvailable_bytes": 50,
+        "node_memory_MemTotal_bytes": 200,
+        "derived_memory_available_percent": 25,
+    }
+    assert _run(sources, name, focus="network").details["status"] == "empty"

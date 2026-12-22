@@ -54,7 +54,7 @@ def endpoint() -> Iterator[str]:
                 body = b'handler_latency_count{server_type="tserver"} 42 1700000000000\n'
             elif request.path == "/prefix/metrics":
                 body = (
-                    b"# HELP test\nother 5\n"
+                    b"# HELP test\nother 5\nnode_load1 2.5\n"
                     + b'aerospike_node_up{cluster="test",token="sensitive"} 1\notelcol_exporter_sent_spans 0\n'
                     * 55
                 )
@@ -84,6 +84,7 @@ def test_catalog_verification_and_execution(endpoint: str, monkeypatch: pytest.M
     records = [r for r in load_env_integrations() if r["service"] in METRICS_ENDPOINTS]
     resolved = classify_integrations(records)
     for service, expected in [
+        ("linux_host", "node_load1"),
         ("aerospike", "aerospike_node_up"),
         ("opentelemetry", "otelcol_exporter_sent_spans"),
         ("yugabytedb", "handler_latency_count"),
@@ -102,6 +103,8 @@ def test_catalog_verification_and_execution(endpoint: str, monkeypatch: pytest.M
         assert result.details["samples"][0]["metric"] == expected
         if historical:
             assert result.details["end"] - result.details["start"] == 17 * 60
+        elif service == "linux_host":
+            assert result.details["samples"][0]["value"] == 2.5
         elif service != "yugabytedb":
             assert len(result.details["samples"]) == 50 and result.details["truncated"]
 

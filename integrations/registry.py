@@ -361,6 +361,13 @@ _BUILTIN_SPECS: tuple[IntegrationSpec, ...] = (
         verify_order=102,
     ),
     IntegrationSpec(
+        service="linux_host",
+        has_verifier=True,
+        direct_effective=True,
+        setup_order=61,
+        verify_order=106,
+    ),
+    IntegrationSpec(
         service="aerospike",
         has_verifier=True,
         direct_effective=True,
