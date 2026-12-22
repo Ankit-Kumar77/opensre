@@ -178,6 +178,8 @@ if TYPE_CHECKING:
     from config.constants.dns import DNS_HOSTNAME_ENV as DNS_HOSTNAME_ENV
     from config.constants.dns import DNS_RECORD_TYPE_ENV as DNS_RECORD_TYPE_ENV
     from config.constants.dns import DNS_RESOLVERS_ENV as DNS_RESOLVERS_ENV
+    from config.constants.endpoint_probe import ENDPOINT_PROBE_IP_ENV as ENDPOINT_PROBE_IP_ENV
+    from config.constants.endpoint_probe import ENDPOINT_PROBE_URL_ENV as ENDPOINT_PROBE_URL_ENV
     from config.constants.environment import (
         DEPLOYMENT_ENV_ENV as DEPLOYMENT_ENV_ENV,
     )

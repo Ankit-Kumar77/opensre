@@ -303,6 +303,8 @@ from integrations.discord import classify as _classify_discord
 from integrations.dns.catalog import classify as _classify_dns
 from integrations.dns.catalog import from_environment as _dns_env
 from integrations.effective_models import EffectiveIntegrations
+from integrations.endpoint_probe.catalog import classify as _classify_endpoint_probe
+from integrations.endpoint_probe.catalog import from_environment as _endpoint_probe_env
 from integrations.github.mcp import build_github_mcp_config
 from integrations.github.mcp import classify as _classify_github
 from integrations.gitlab import DEFAULT_GITLAB_BASE_URL, build_gitlab_config
@@ -548,6 +550,7 @@ _CLASSIFIERS: dict[str, _ClassifyFn] = {
     "argocd": _classify_argocd,
     "helm": _classify_helm,
     "dns": _classify_dns,
+    "endpoint_probe": _classify_endpoint_probe,
     "loki": _classify_loki,
     **{service: partial(classify_endpoint, service) for service in METRICS_ENDPOINTS},
     "victoria_logs": _classify_victoria_logs,
@@ -1976,6 +1979,8 @@ def load_env_integrations() -> list[dict[str, Any]]:
 
     if dns_settings := _dns_env():
         integrations.append(_active_env_record("dns", dns_settings))
+    if endpoint_probe_settings := _endpoint_probe_env():
+        integrations.append(_active_env_record("endpoint_probe", endpoint_probe_settings))
     if loki_settings := _loki_env():
         integrations.append(_active_env_record("loki", loki_settings))
 

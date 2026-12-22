@@ -2,6 +2,9 @@
 
 import json
 from datetime import UTC, datetime
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -339,3 +342,56 @@ def test_dns_operator_scope_and_evidence(monkeypatch: pytest.MonkeyPatch) -> Non
     assert data["checks"][0]["matches_expected"] is False
     assert "192.0.2.1" not in result.content
     assert "dns" not in _resolve({"dns": {"hostname": "*.example", "resolvers": "192.0.2.1"}})
+
+
+def test_endpoint_scope_and_failure_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_HEAD(self) -> None:
+            calls.append(self.path)
+            self.send_response(HTTPStatus.SERVICE_UNAVAILABLE)
+            self.send_header("Set-Cookie", "sensitive")
+            self.end_headers()
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            monkeypatch.setenv(
+                "ENDPOINT_PROBE_URL", f"http://app.example:{server.server_port}/ready"
+            )
+            monkeypatch.setenv("ENDPOINT_PROBE_IP", "127.0.0.1")
+            sources = classify_integrations(
+                [r for r in load_env_integrations() if r["service"] == "endpoint_probe"]
+            )
+            tool = next(
+                t
+                for t in diagnostic_tools(sources, datetime.now(UTC), 30)
+                if t.name == "endpoint_check"
+            )
+            for key in (
+                "endpoint",
+                "url",
+                "address",
+                "port",
+                "method",
+                "headers",
+                "verify",
+                "path",
+            ):
+                assert tool.validate_public_input({key: "override"})
+            result = _run(sources, tool.name)
+            row = json.loads(json.loads(result.content)["observations"])["checks"][0]
+            assert row["http_status"] == HTTPStatus.SERVICE_UNAVAILABLE and not row["http_success"]
+            assert (
+                calls == ["/ready"]
+                and "sensitive" not in result.content
+                and "127.0.0.1" not in result.content
+            )
+            assert "endpoint_probe" not in _resolve(
+                {"endpoint_probe": {"url": "https://app.example"}}
+            )
+        finally:
+            server.shutdown()
+            thread.join()

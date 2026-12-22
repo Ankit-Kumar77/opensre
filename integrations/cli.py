@@ -745,6 +745,12 @@ def _setup_dns() -> None:
     _run_spec_setup(DNS_SETUP)
 
 
+def _setup_endpoint_probe() -> None:
+    from integrations.endpoint_probe.setup import ENDPOINT_PROBE_SETUP
+
+    _run_spec_setup(ENDPOINT_PROBE_SETUP)
+
+
 def _setup_linux_host() -> None:
     from integrations.linux_host.setup import LINUX_HOST_SETUP
 
@@ -829,6 +835,7 @@ _HANDLERS: dict[str, Any] = {
     "yugabytedb": _setup_yugabytedb,
     "loki": _setup_loki,
     "dns": _setup_dns,
+    "endpoint_probe": _setup_endpoint_probe,
     "linux_host": _setup_linux_host,
     "aerospike": _setup_aerospike,
     "opentelemetry": _setup_opentelemetry,

@@ -11,6 +11,8 @@ EXPORTS: dict[str, str] = {
     "DNS_RESOLVERS_ENV": "dns",
     "DNS_RECORD_TYPE_ENV": "dns",
     "DNS_EXPECTED_ENV": "dns",
+    "ENDPOINT_PROBE_URL_ENV": "endpoint_probe",
+    "ENDPOINT_PROBE_IP_ENV": "endpoint_probe",
     "LOKI_URL_ENV": "loki",
     "LOKI_LABELS_ENV": "loki",
     "LOKI_TENANT_ID_ENV": "loki",

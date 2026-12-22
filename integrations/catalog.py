@@ -7,6 +7,7 @@ import sys
 from typing import Any, cast
 
 from config.constants.dns import DNS_HOSTNAME_ENV, DNS_RESOLVERS_ENV
+from config.constants.endpoint_probe import ENDPOINT_PROBE_URL_ENV
 from config.constants.google_docs import (
     GOOGLE_CREDENTIALS_FILE_ENV,
     GOOGLE_DRIVE_FOLDER_ID_ENV,
@@ -115,6 +116,7 @@ def load_env_integration_services() -> list[str]:
             services.append(service)
 
     add("dns", _all_env(DNS_HOSTNAME_ENV, DNS_RESOLVERS_ENV))
+    add("endpoint_probe", _env_is_set(ENDPOINT_PROBE_URL_ENV))
     add("loki", _all_env(LOKI_URL_ENV, LOKI_LABELS_ENV))
     add("kafka", _env_is_set(KAFKA_BOOTSTRAP_SERVERS_ENV))
     add(

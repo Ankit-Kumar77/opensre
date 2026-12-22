@@ -86,6 +86,7 @@ class EffectiveIntegrations(StrictConfigModel):
     yugabytedb: EffectiveIntegrationEntry | None = None
     loki: EffectiveIntegrationEntry | None = None
     dns: EffectiveIntegrationEntry | None = None
+    endpoint_probe: EffectiveIntegrationEntry | None = None
     linux_host: EffectiveIntegrationEntry | None = None
     aerospike: EffectiveIntegrationEntry | None = None
     opentelemetry: EffectiveIntegrationEntry | None = None
