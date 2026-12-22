@@ -54,6 +54,16 @@ def render_history(history: dict[str, Any]) -> None:
             )
         else:
             line("Need three samples on each side.")
+        if verification := change.get("verification"):
+            line(
+                f"Post-change SLI / {verification['status'].replace('_', ' ')} / {verification['before_slices']} complete intervals before and {verification['after_slices']} after"
+            )
+            if "below_target_slices" in verification:
+                line(
+                    f"Mean success {verification['before_percent']:.6g}% to {verification['after_percent']:.6g}% / {verification['below_target_slices']} intervals below target after change"
+                )
+            else:
+                line("Need three complete intervals on each side to assess recovery.")
     if memory := current.get("memory"):
         line(
             "Memory low-water marks / "

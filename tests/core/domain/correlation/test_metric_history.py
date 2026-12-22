@@ -58,3 +58,28 @@ def test_grid_rejects_gaps_duplicates_and_invalid_values() -> None:
     ):
         with pytest.raises(ValueError):
             Series.from_samples(bad, 0, 300, 60)
+
+
+@pytest.mark.parametrize(
+    ("after", "status"),
+    [
+        ((1.0, 1.0, 1.0), "back_on_target"),
+        ((1.0, 0.98, 1.0), "inconsistent"),
+        ((1.0, 1.0, 0.98), "below_target"),
+        ((1.0, 1.0), "insufficient_samples"),
+    ],
+)
+def test_recovery_excludes_straddling_interval(after: tuple[float, ...], status: str) -> None:
+    series = Series(0, 60, (1.0, 0.8, 0.9, 0.85, 0.0, *after))
+    verification = series.summary(change_at=190, slo=99.0)["change"]["verification"]
+    assert verification["status"] == status
+    assert verification["before_slices"] == 3
+    assert verification["after_slices"] == len(after)
+    if len(after) == 3:
+        assert verification["before_percent"] == pytest.approx(85)
+        assert verification["below_target_slices"] == after.count(0.98)
+
+
+def test_on_target_before_and_after_does_not_claim_recovery() -> None:
+    result = Series(0, 60, (0.0,) + (0.999,) * 6).summary(change_at=180, slo=99.9)
+    assert result["change"]["verification"]["status"] == "maintained_target"

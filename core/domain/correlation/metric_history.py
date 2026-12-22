@@ -129,7 +129,44 @@ class Series:
                 "window": _burn(slices, slo, self.step),
                 "recent": _burn(slices[-recent:], slo, self.step),
             }
+            if change_at is not None:
+                result["change"]["verification"] = self._verify_change(change_at, slo)
         return result
+
+    def _verify_change(self, at: float, target: float) -> dict[str, Any]:
+        """Compare complete time slices and require sustained success after the change."""
+        before = []
+        after = []
+        for index, value in enumerate(self.values[1:], 1):
+            end = self.start + index * self.step
+            if end <= at:
+                before.append(value)
+            elif end - self.step >= at:
+                after.append(value)
+        result: dict[str, Any] = {
+            "before_slices": len(before),
+            "after_slices": len(after),
+            "target_percent": target,
+        }
+        if min(len(before), len(after)) < 3:
+            return {**result, "status": "insufficient_samples"}
+
+        def below(value: float) -> bool:
+            return value * 100 < target and not math.isclose(value * 100, target, rel_tol=1e-14)
+
+        missed = sum(below(value) for value in after)
+        result.update(
+            before_percent=fmean(before) * 100,
+            after_percent=fmean(after) * 100,
+            below_target_slices=missed,
+        )
+        if missed:
+            status = "below_target" if below(after[-1]) else "inconsistent"
+        elif any(below(value) for value in before):
+            status = "back_on_target"
+        else:
+            status = "maintained_target"
+        return {**result, "status": status}
 
 
 def _burn(values: tuple[float, ...], slo: float, step: int) -> dict[str, Any]:

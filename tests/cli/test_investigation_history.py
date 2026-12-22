@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 from core.llm.types import AgentLLMResponse
 from integrations.metrics_endpoint import MetricsEndpoint
 from surfaces.cli.investigation import scope, service
+from surfaces.cli.investigation.history_output import render_history
 from surfaces.cli.investigation.scope import HistoryOptions, Options, ScopeError
 from tests.cli.test_investigate import ScriptedModel
 
@@ -237,3 +239,36 @@ def test_concurrent_windows_preserve_budget_identity_and_failure_isolation(
     ]
     assert report["history"]["status"] == "partial"
     assert {e["evidence"] for e in report["timeline"]["events"]} == {"E1"}
+
+
+def test_verify_after_change_without_model(
+    requests_made: list[int], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    change = datetime.now(UTC) - timedelta(minutes=12)
+
+    def fetch(_self: MetricsEndpoint, _path: str, params: dict[str, str] | None = None) -> bytes:
+        assert params
+        end = int(params["end"])
+        requests_made.append(end)
+        times = range(int(params["start"]), end + 1, int(params["step"]))
+        values = [[t, "0.91" if t < change.timestamp() else "1"] for t in times]
+        return json.dumps(
+            {
+                "status": "success",
+                "data": {
+                    "resultType": "matrix",
+                    "result": [{"metric": {"service": "api"}, "values": values}],
+                },
+            }
+        ).encode()
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    options = Options(
+        history=HistoryOptions(
+            "avg(api_success_fraction_1m)", slo_target=99.9, change_at=change.isoformat(), only=True
+        )
+    )
+    report = service.investigate("", 30, CATALOG, options=options)
+    assert report["status"] == "reported" and len(requests_made) == 1
+    render_history(report["history"])
+    assert "back on target" in capsys.readouterr().out
