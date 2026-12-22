@@ -11,10 +11,12 @@ from unittest.mock import patch
 import pytest
 
 from config.constants.aws import AWS_DIAGNOSTICS_ENV
+from core.domain.correlation.incident_timeline import IncidentTimeline
 from core.llm.types import AgentLLMResponse, ToolCall
 from integrations.alertmanager.client import AlertmanagerClient
 from integrations.loki import LokiClient
-from integrations.victoriametrics.client import VictoriaMetricsClient
+from integrations.metrics_endpoint import MetricsEndpoint
+from integrations.victoriametrics.client import VictoriaMetricsClient, VictoriaMetricsLookup
 from surfaces.cli.investigation import scope, service
 from surfaces.cli.investigation.evidence import _payload
 from surfaces.cli.investigation.output import render_report
@@ -331,3 +333,49 @@ def test_domain_preview_excludes_unselected_names(
         and "Excluded from automatic links" in text
         and "hidden" not in text
     )
+
+
+@pytest.mark.parametrize("instant", [False, True])
+def test_real_metric_projection_isolates_conflicting_environments(
+    monkeypatch: pytest.MonkeyPatch, instant: bool
+) -> None:
+    at = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=2)
+
+    def fetch(_endpoint: MetricsEndpoint, path: str, params: dict[str, str]) -> bytes:
+        assert params["query"] == "up" and path.endswith("query" if instant else "query_range")
+        point = [int(at.timestamp()), "1"]
+        result = [
+            {
+                "metric": {"__name__": "up", "service": "api", "secret": "private", **labels},
+                **({"value": point} if instant else {"values": [point]}),
+            }
+            for labels in (
+                {"environment": "stage"},
+                {"env": "prod", "environment": "stage"},
+                {"environment": "private/path"},
+                {"env": "prod"},
+            )
+        ]
+        return json.dumps(
+            {
+                "status": "success",
+                "data": {"resultType": "vector" if instant else "matrix", "result": result},
+            }
+        ).encode()
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    endpoint = MetricsEndpoint("https://vm.invalid")
+    client = (
+        VictoriaMetricsLookup(endpoint, "instant", "")
+        if instant
+        else VictoriaMetricsClient(endpoint)
+    )
+    payload = json.dumps(client.read("up"))
+    assert "private" not in payload
+    timeline = IncidentTimeline(at, at)
+    log = {"timestamp": at.isoformat(), "labels": {"service": "api", "environment": "prod"}}
+    timeline.add("E1", "loki", signals(json.dumps({"logs": [log]})))
+    links = timeline.add("E2", "victoriametrics", signals(payload))
+    assert len(links) == 1
+    match = next(e for e in timeline.events if e.key == links[0]["events"][1])
+    assert match.signal.environment == "prod"

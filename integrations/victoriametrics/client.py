@@ -12,6 +12,22 @@ from integrations.metrics_endpoint import MetricsClient, MetricsEndpoint, metric
 from integrations.probes import ProbeResult
 
 
+def _environment(labels: dict[str, Any]) -> dict[str, Any]:
+    """Retain only safe environment identifiers. Ambiguous values cannot join other sources."""
+    values = [labels[k] for k in ("environment", "env") if k in labels]
+    if not values:
+        return {}
+    if any(
+        not isinstance(v, str)
+        or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}", v)
+        or v.lower() in {"unknown", "none", "null", "redacted", "undefined"}
+        or v != values[0]
+        for v in values
+    ):
+        return {"ambiguous_environment": True}
+    return {"environment": values[0]}
+
+
 @dataclass(slots=True)
 class RangeWindow:
     """One host-selected read. Keep full labels private for exact series matching."""
@@ -78,12 +94,14 @@ class VictoriaMetricsClient(MetricsClient):
             if not isinstance(labels, dict) or not isinstance(values, list):
                 raise ValueError("Invalid series.")
             truncated = truncated or len(values) > 31
+            environment = _environment(labels)
             for ts, value in values[:31]:
                 if not start <= ts <= end:
                     raise ValueError("Sample outside requested window.")
                 rows.append(
                     {
                         "unix_seconds": ts,
+                        **environment,
                         **metric_sample(labels.get("__name__", "expression"), labels, value),
                     }
                 )
@@ -186,6 +204,7 @@ class VictoriaMetricsLookup(MetricsClient):
             samples.append(
                 {
                     "unix_seconds": ts,
+                    **_environment(labels),
                     **metric_sample(labels.get("__name__", "expression"), labels, value),
                 }
             )

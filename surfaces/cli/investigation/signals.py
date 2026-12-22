@@ -109,7 +109,8 @@ def _observations(data: Row) -> Iterator[tuple[str, object, object, dict[str, st
             _dimensions(row),
         )
     for row in _rows(data, "samples"):
-        yield "metric", row.get("unix_seconds"), row.get("metric"), _dimensions(row)
+        dimensions = {} if row.get("ambiguous_environment") else _dimensions(row)
+        yield "metric", row.get("unix_seconds"), row.get("metric"), dimensions
     for row in _rows(data, "metrics"):
         point = row.get("value")
         metric = _mapping(row.get("metric"))
