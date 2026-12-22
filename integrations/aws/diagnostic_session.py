@@ -1,5 +1,6 @@
 """Verify the exact credentials used by a resource read before building its client."""
 
+from contextlib import closing
 from typing import Any
 
 import boto3
@@ -23,7 +24,7 @@ def verified_client(scope: DiagnosticScope) -> Any:
         args = {"RoleArn": auth.role_arn, "RoleSessionName": "OpenSREDiagnostics"}
         if auth.external_id:
             args["ExternalId"] = auth.external_id
-        with base.client("sts", region_name=auth.region, config=options) as sts:
+        with closing(base.client("sts", region_name=auth.region, config=options)) as sts:
             assumed = sts.assume_role(**args)["Credentials"]
         key, secret, token = (
             assumed["AccessKeyId"],
@@ -46,7 +47,7 @@ def verified_client(scope: DiagnosticScope) -> Any:
         aws_session_token=token,
         region_name=auth.region,
     )
-    with session.client("sts", region_name=auth.region, config=options) as sts:
+    with closing(session.client("sts", region_name=auth.region, config=options)) as sts:
         if sts.get_caller_identity().get("Account") != scope.account:
             raise PermissionError("AWS account mismatch.")
     # Service names come from the validated diagnostic policy.
