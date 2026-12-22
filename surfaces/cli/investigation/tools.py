@@ -36,6 +36,7 @@ _APPLICATION_FIELDS = (
 DIAGNOSTICS = {
     "dns_lookup": Diagnostic((), ("checks",), context=("hostname", "record_type", "comparison")),
     "endpoint_check": Diagnostic((), ("checks",)),
+    "nginx_metrics": Diagnostic(("focus",), ("samples",), context=("scrape_failed",)),
     "linux_host_metrics": Diagnostic(("focus",), ("samples",)),
     "aerospike_metrics": Diagnostic(("metric", "focus"), ("samples",)),
     "opentelemetry_metrics": Diagnostic(("metric", "focus"), ("samples",)),

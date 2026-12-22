@@ -93,6 +93,7 @@ INTEGRATION_TOOL_PACKAGES: tuple[str, ...] = (
     "integrations.yugabytedb.tools",
     "integrations.dns.tools",
     "integrations.endpoint_probe.tools",
+    "integrations.nginx.tools",
     "integrations.linux_host.tools",
     "integrations.aerospike.tools",
     "integrations.loki.tools",

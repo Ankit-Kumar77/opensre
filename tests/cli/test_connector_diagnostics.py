@@ -395,3 +395,23 @@ def test_endpoint_scope_and_failure_evidence(monkeypatch: pytest.MonkeyPatch) ->
         finally:
             server.shutdown()
             thread.join()
+
+
+def test_nginx_single_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fetch(endpoint: MetricsEndpoint, path: str) -> bytes:
+        assert endpoint.base_url == "https://nginx.invalid" and path == "/metrics"
+        return b"nginx_up 1\nnginx_http_requests_total 850\nnginx_connections_active 15\n"
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    sources = _resolve(
+        {"nginx": {"base_url": "https://nginx.invalid", "bearer_token": "sensitive"}}
+    )
+    tools = diagnostic_tools(sources, datetime.now(UTC), 30)
+    assert [t.name for t in tools] == ["nginx_metrics"]
+    for key in ("endpoint", "url", "token", "metric", "path"):
+        assert tools[0].validate_public_input({key: "override"})
+    result = _run(sources, "nginx_metrics", focus="connections")
+    data = json.loads(json.loads(result.content)["observations"])
+    assert [s["metric"] for s in data["samples"]] == ["nginx_connections_active"]
+    assert "sensitive" not in result.content
+    assert _run(sources, "nginx_metrics", focus="upstreams").details["status"] == "empty"

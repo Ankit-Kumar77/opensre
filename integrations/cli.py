@@ -751,6 +751,12 @@ def _setup_endpoint_probe() -> None:
     _run_spec_setup(ENDPOINT_PROBE_SETUP)
 
 
+def _setup_nginx() -> None:
+    from integrations.nginx.setup import NGINX_SETUP
+
+    _run_spec_setup(NGINX_SETUP)
+
+
 def _setup_linux_host() -> None:
     from integrations.linux_host.setup import LINUX_HOST_SETUP
 
@@ -836,6 +842,7 @@ _HANDLERS: dict[str, Any] = {
     "loki": _setup_loki,
     "dns": _setup_dns,
     "endpoint_probe": _setup_endpoint_probe,
+    "nginx": _setup_nginx,
     "linux_host": _setup_linux_host,
     "aerospike": _setup_aerospike,
     "opentelemetry": _setup_opentelemetry,
