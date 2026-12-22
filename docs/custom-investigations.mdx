@@ -246,6 +246,24 @@ parallel_metrics = false
 
 Use `uv run --frozen opensre --json investigate "Check service health"` with your permitted source selectors. In `metrics.by_source`, compare `reads`, `unavailable`, `timed_out`, `total_ms` and `max_ms`. Overlapping durations can sum to more than elapsed run time. `timed_out` counts late observations discarded at the investigation boundary. Earlier network failures may appear only under `unavailable`. Check `metrics.open_circuits`, `metrics.circuit_skips` and `metrics.deadline_exceeded` before treating missing data as evidence of recovery.
 
+## Verify service recovery after a change
+
+After applying a fix yourself, use the actual change timestamp and a single success-fraction series. For a 30-minute window, supply one-minute fractions. Replace the example query and timestamp with values for your incident.
+
+```bash
+uv run --frozen opensre --json investigate --source victoriametrics --history-only --minutes 30 --history-query 'avg(checkout_success_fraction_1m)' --change-at "2026-01-01T12:15:00Z" --slo-target 99.9
+```
+
+Read `history.current.change.verification`. Combining `--change-at` and `--slo-target` checks each complete interval against the target. The check excludes the first boundary and any interval spanning the change. It requires at least three complete intervals on each side. This uses the same history read, without calling a model in history-only mode.
+
+- `back_on_target` means at least one interval missed before the change and every interval met the target afterward.
+- `maintained_target` means every interval met the target on both sides.
+- `inconsistent` means the latest interval met the target after at least one post-change miss.
+- `below_target` means the latest interval missed.
+- `insufficient_samples` means you need more time or a different window.
+
+This checks one time-based signal. Confirm traffic volume and related symptoms separately before closing the incident. The comparison cannot establish which action caused recovery.
+
 ## Choose data sources
 
 | Incident | Start with | Check against |
@@ -573,6 +591,10 @@ These metrics readers reject redirects, compressed responses and responses over 
 
 The model chooses relevant tools and proposes up to three candidate causes. Each proposal needs an evidence basis, an observable prediction and a permitted tool to test it. Within the same run, the agent is asked to check those predictions and seek counterevidence. Both stages share a single read and iteration budget.
 
+If a check is missing and its proposed tool has not been tried during validation, the agent can request one extra follow-up round within that budget. The request skips denied tools and paused sources. It grants no extra permissions. Earlier contrary observations remain relevant even if omitted from the next answer. A reversal can leave a conflict.
+
+In JSON, `metrics.follow_up_candidates` lists the candidate IDs requested for follow-up. Inspect `hypotheses[].gap` for a missing or invalid check, an unsuitable basis, conflicting evidence, or an evidence boundary. Check the tool, source, timing and status of each citation before requesting additional reads. `metrics.evidence_strength` distinguishes insufficient evidence from support within one source or across multiple source selectors. It describes coverage. It cannot estimate the probability that the diagnosis is correct.
+
 - **Supported** requires an observed basis from a different tool and a fresh, observed read from the proposed test tool that the model cites as support.
 - **Challenged** requires the same checks on contrary evidence. A missing response or a partial result alone cannot rule out a rival.
 - **Conflicting** means the model cited observations on both sides.
@@ -591,7 +613,7 @@ For a completed observation report, use `--json` and inspect `metrics.rca_decisi
 | `unresolved_alternatives` | One candidate has support. Inspect the conflicting or unverified alternatives and any missing reads. |
 | `no_support` | No candidate passed. Check source availability, time range and evidence quality. |
 
-Only `probable` allows a probable cause and advisory remediation in the assessment. The CLI checks the evidence references and tool choices. The model interprets the observations and may miss a competing cause. Two tools may share a backend. No remediation runs automatically.
+Only `probable` allows a probable cause and advisory remediation in the assessment. Every remediation citation must belong to the winning basis or supporting checks. The CLI checks the evidence references and tool choices. The model interprets the observations and may miss a competing cause. Two tools may share a backend. No remediation runs automatically.
 
 ## Review the report
 
@@ -654,6 +676,12 @@ In `--json` output, `timeline.events` lists observed events in UTC. Each event h
 - Verify environment and service ownership. A missing cluster label can let identical names from different environments match. A nearby alert and metric sample can be related even when the sample is normal. A commit alone cannot establish a rollout. Use these links to choose a follow-up check.
 - Reads marked `no_event_time` have no usable structured timestamp, for example a database snapshot or plain log lines. Check their collection time separately. Repeated requests do not add events. Denied, unavailable and empty reads supply no events.
 - The timeline uses only the bounded, filtered observations visible to the model. Duplicate events within a read collapse. `outside_window` counts distinct events outside the requested period. For a dense read the report retains up to 20 evenly spaced entries including the earliest and latest. `omitted` counts events removed by this sampling step. Partial source data, missing timestamps and sampling can hide matches.
+
+### Compare Kubernetes readiness and possible caller impact
+
+Allow `kubernetes_list_services` and `kubernetes_list_pods` with dependency mapping enabled. Ask the agent to compare ready and non-ready pods for a service. Each result in `dependency_map.readiness` groups pods from one observed snapshot by service selector, namespace and source. Only groups containing a pod explicitly marked `Ready=False` appear. Missing or ambiguous readiness stays unknown. The sample may cover a subset of replicas. No group does not establish health.
+
+Inspect `selectors` for the matching dependency edge IDs. With an explicit service binding and observed trace calls, `possible_callers` lists up to five direct callers to check for impact. Configured correlation domains must match. Check caller error rates or latency independently before attributing an outage to a dependency. Results omit partial edges and truncated graphs and show up to twelve groups. The comparison itself makes no additional reads.
 
 ### Map infrastructure dependencies
 
