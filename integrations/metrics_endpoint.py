@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from integrations.metrics_resilience import TransientResponse, read_metrics
 from integrations.probes import ProbeResult
 
 
@@ -48,27 +49,44 @@ class MetricsEndpoint:
         return cls(url.rstrip("/"), token)
 
     def fetch(self, path: str, params: dict[str, str] | None = None) -> bytes:
+        return read_metrics(
+            self.base_url, self.bearer_token, lambda deadline: self._attempt(path, params, deadline)
+        )
+
+    def _attempt(self, path: str, params: dict[str, str] | None, deadline: float) -> bytes:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError
         headers = {"Accept-Encoding": "identity"}
         if self.bearer_token:
             headers["Authorization"] = "Bearer " + self.bearer_token
-        start = monotonic()
         body = bytearray()
         with httpx.stream(
             "GET",
             self.base_url + path,
             params=params,
             headers=headers,
-            timeout=5.0,
+            timeout=min(5.0, remaining),
             follow_redirects=False,
             trust_env=False,
         ) as response:
+            if (
+                response.status_code
+                in (
+                    HTTPStatus.BAD_GATEWAY,
+                    HTTPStatus.GATEWAY_TIMEOUT,
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                )
+                and "retry-after" not in response.headers
+            ):
+                raise TransientResponse
             if (
                 response.status_code != HTTPStatus.OK
                 or response.headers.get("content-encoding", "identity") != "identity"
             ):
                 raise ValueError("Metrics read failed.")
             for chunk in response.iter_raw():
-                if len(body) + len(chunk) > 8 * 1024 * 1024 or monotonic() - start > 12:
+                if len(body) + len(chunk) > 8 * 1024 * 1024 or monotonic() > deadline:
                     raise ValueError("Metrics read exceeded budget.")
                 body.extend(chunk)
         return bytes(body)
