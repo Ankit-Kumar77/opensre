@@ -160,6 +160,10 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
         for source, stats in metrics.get("by_source", {}).items():
             if stats["timed_out"]:
                 click.echo(f"Deadline exceeded / {source} / {stats['timed_out']} reads")
+        if metrics.get("rca_decision"):
+            click.echo(
+                f"Cause review / {metrics['rca_decision']} / evidence {metrics['evidence_strength']}"
+            )
         if metrics.get("rejected_fields"):
             click.echo("Rejected fields / " + ", ".join(metrics["rejected_fields"]))
     for denial in report.get("denied_reads", []):
@@ -194,6 +198,8 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
         click.echo("\nHypothesis checks")
     for row in report.get("hypotheses", []):
         click.echo(f"[{row['id']}] {row['status']} / {row['claim']}")
+        if row.get("gap"):
+            click.echo("  Evidence gap / " + row["gap"].replace("_", " "))
         click.echo(f"  Prediction / {row['prediction']}")
         click.echo(f"  Test / {row['test_tool']}")
         for key in ("basis", "support", "against"):

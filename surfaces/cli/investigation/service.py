@@ -282,7 +282,34 @@ def investigate(
         row["status"] == "supported" for row in hypotheses
     )
     metrics_report = report["metrics"]
+    metrics_report["follow_up_candidates"] = review.follow_up
+    metrics_report["evidence_strength"] = "insufficient"
     if cause:
+        winner = next(row for row in hypotheses if row["status"] == "supported")
+        cited = set(winner["basis"] + winner["support"])
+        observed = {
+            r["id"]: r["source"]
+            for r in ledger.records
+            if r["id"] in cited
+            and r["status"] == "observed"
+            and ((r["id"] in winner["support"]) == (r["tool"] == winner["test_tool"]))
+        }
+        cross_source = any(
+            observed[a] != observed[b]
+            for a in winner["basis"]
+            if a in observed
+            for b in winner["support"]
+            if b in observed
+        )
+        metrics_report["evidence_strength"] = (
+            "multiple_sources" if cross_source else "single_source"
+        )
+        if (
+            "remediation" in findings
+            and not set(_REFERENCE.findall(findings["remediation"])) <= cited
+        ):
+            del findings["remediation"]
+            metrics_report["rejected_fields"].append("remediation")
         metrics_report["rca_decision"] = "probable"
         findings["probable_cause"] = cause
     else:
