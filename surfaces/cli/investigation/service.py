@@ -17,6 +17,7 @@ from core.agent_harness.turns.host_cancel import cancel_tool_resources
 from core.domain.correlation.incident_timeline import IncidentTimeline
 from core.tool import ToolExecutionHooks
 from integrations.metrics_resilience import metrics_budget
+from surfaces.cli.investigation.conversation import Conversation
 from surfaces.cli.investigation.dependencies import DependencyMap
 from surfaces.cli.investigation.evidence import ConfirmRead, EvidenceLedger, clean
 from surfaces.cli.investigation.history import analyze, prepare
@@ -89,12 +90,15 @@ def investigate(
     *,
     options: Options = Options(),
     confirm: ConfirmRead | None = None,
+    conversation: Conversation | None = None,
 ) -> dict[str, Any]:
     metrics = RunMetrics()
     end = datetime.now(UTC)
     if options.history.query:
         end = end.replace(microsecond=0)
     scope = select_scope(resolved, end, minutes, options)
+    if conversation is not None:
+        conversation.check(scope)
     if options.preview and options.history != Options().history:
         raise ScopeError("Omit historical analysis options when listing sources.")
     history_tool = prepare(options.history, scope, end, minutes)
@@ -197,6 +201,8 @@ def investigate(
         return report
     try:
         prompt = clean(query)
+        if conversation is not None:
+            prompt += conversation.context()
         if memory:
             prompt += memory.context()
         if history_tool:
@@ -338,6 +344,8 @@ def investigate(
         hypotheses=hypotheses,
         assessment={key: findings.get(key, "Insufficient cited evidence.") for key in SECTIONS},
     )
+    if conversation is not None:
+        conversation.remember(query, report)
     if memory and memory.title:
         try:
             saved = memory.save(report)
