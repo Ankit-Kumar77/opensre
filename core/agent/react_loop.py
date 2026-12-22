@@ -468,6 +468,7 @@ class ReactLoop[RuntimeToolT: RuntimeTool]:
             after_tool_call=self._host._tool_hooks.after_tool_call,
             on_tool_update=on_tool_update,
             before_tool_batch=self._host._tool_hooks.before_tool_batch,
+            allow_parallel_batch=self._host._tool_hooks.allow_parallel_batch,
         )
         results = execute_tool_calls(
             response.tool_calls,

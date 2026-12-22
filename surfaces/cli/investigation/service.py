@@ -114,6 +114,7 @@ def investigate(
             if scope.policy.correlation_domains is None
             else {name: scope.policy.correlation_domains.get(name) for name in scope.inventory},
             "max_reads": scope.reads,
+            "parallel_metrics": scope.policy.parallel_metrics and not scope.confirm_reads,
             "max_run_seconds": scope.policy.max_run_seconds,
             "max_read_seconds": scope.policy.max_read_seconds,
             "max_source_failures": scope.policy.max_source_failures,
@@ -227,7 +228,9 @@ def investigate(
                 tool_resources=cancel_tool_resources(limits.expired),
                 goal=review.goal(),
                 tool_hooks=ToolExecutionHooks(
-                    before_tool_call=ledger.before, after_tool_call=ledger.after
+                    before_tool_call=ledger.before,
+                    after_tool_call=ledger.after,
+                    allow_parallel_batch=ledger.allow_parallel_batch,
                 ),
             )
         )

@@ -6,6 +6,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
@@ -154,6 +155,8 @@ class ToolExecutionHooks:
     on_tool_update: ToolUpdateHook | None = None
     # Fired once per provider tool-call list before any call runs (batch replay guards).
     before_tool_batch: BeforeToolBatchHook | None = None
+    # Hosts may narrow concurrency, never override a sequential tool.
+    allow_parallel_batch: Callable[[Sequence[ToolCall]], bool] | None = None
 
 
 def compose_tool_execution_hooks(
@@ -215,7 +218,13 @@ def compose_tool_execution_hooks(
             if callback is not None:
                 callback(tool_calls)
 
+    guards = [h.allow_parallel_batch for h in hooks if h.allow_parallel_batch is not None]
+
+    def allow_parallel_batch(calls: Sequence[ToolCall]) -> bool:
+        return all(guard(calls) for guard in guards)
+
     return ToolExecutionHooks(
+        allow_parallel_batch=allow_parallel_batch if guards else None,
         before_tool_call=before_tool_call,
         after_tool_call=after_tool_call,
         on_tool_update=on_tool_update,
@@ -257,7 +266,11 @@ def execute_tool_calls(
                 span_attrs=span_attrs,
             )
 
-    if len(tool_calls) == 1 or _requires_sequential_execution(tool_calls, tool_map):
+    if (
+        len(tool_calls) <= 1
+        or _requires_sequential_execution(tool_calls, tool_map)
+        or (hooks.allow_parallel_batch is not None and not hooks.allow_parallel_batch(tool_calls))
+    ):
         return [_call(tc) for tc in tool_calls]
 
     results: list[ToolExecutionResult | object] = [_UNSET] * len(tool_calls)
@@ -265,7 +278,11 @@ def execute_tool_calls(
     try:
         with ThreadPoolExecutor(max_workers=min(_TOOL_EXECUTOR_WORKERS, len(tool_calls))) as pool:
             for i, tc in enumerate(tool_calls):
-                submitted[pool.submit(_call, tc)] = i
+                if hooks.allow_parallel_batch is not None:
+                    # Preserve host-local guardrails in each isolated worker context.
+                    submitted[pool.submit(copy_context().run, _call, tc)] = i
+                else:
+                    submitted[pool.submit(_call, tc)] = i
             for fut in as_completed(submitted):
                 try:
                     results[submitted[fut]] = fut.result()

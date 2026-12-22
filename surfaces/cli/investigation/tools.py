@@ -19,6 +19,7 @@ class Diagnostic:
     fixed: dict[str, Any] = field(default_factory=dict)
     context: tuple[str, ...] = ()
     defaults_from: dict[str, str] = field(default_factory=dict)
+    parallel_metrics: bool = False
 
 
 _APPLICATION_FIELDS = (
@@ -48,9 +49,9 @@ DIAGNOSTICS = {
     "nginx_metrics": Diagnostic(("focus",), ("samples",), context=("scrape_failed",)),
     "terraform_plan_summary": Diagnostic((), ("terraform_plan", "proposals", "drift")),
     "linux_host_metrics": Diagnostic(("focus",), ("samples",)),
-    "aerospike_metrics": Diagnostic(("metric", "focus"), ("samples",)),
-    "opentelemetry_metrics": Diagnostic(("metric", "focus"), ("samples",)),
-    "yugabytedb_metrics": Diagnostic(("metric", "focus"), ("samples",)),
+    "aerospike_metrics": Diagnostic(("metric", "focus"), ("samples",), parallel_metrics=True),
+    "opentelemetry_metrics": Diagnostic(("metric", "focus"), ("samples",), parallel_metrics=True),
+    "yugabytedb_metrics": Diagnostic(("metric", "focus"), ("samples",), parallel_metrics=True),
     "victoriametrics_query_range": Diagnostic(("query",), ("samples",), "minutes"),
     "victoriametrics_lookup": Diagnostic(
         ("action", "query", "label"), ("matches", "samples"), "minutes"
@@ -180,6 +181,7 @@ def diagnostic_tools(
     minutes: int,
     *,
     allowed_tools: frozenset[str] | None = None,
+    parallel_metrics: bool = False,
 ) -> tuple[RegisteredTool, ...]:
     sources = availability_view(resolved)
     reviewed = []
@@ -199,5 +201,8 @@ def diagnostic_tools(
             continue
         if not tool.is_available(sources):
             continue
-        reviewed.append(_restrict(tool, policy, end, minutes))
+        restricted = _restrict(tool, policy, end, minutes)
+        if parallel_metrics and policy.parallel_metrics and tool.parallel_safe:
+            restricted = replace(restricted, parallel_safe=True)
+        reviewed.append(restricted)
     return tuple(reviewed)

@@ -1,12 +1,15 @@
 """Exercise investigation limits using offline connector responses."""
 
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Barrier, get_ident
+from typing import Any
 
 import pytest
 
 from core import execute_tool_calls
-from core.llm.types import ToolCall
+from core.llm.types import AgentLLMResponse, ToolCall
 from core.tool import ToolExecutionHooks
 from integrations.metrics_endpoint import MetricsEndpoint
 from surfaces.cli.investigation import evidence, limits, scope, service
@@ -85,3 +88,72 @@ def test_deadline_cancels_batch_and_next_model_turn(
     assert report["status"] == "inconclusive" and not report["assessment"]
     assert report["metrics"]["deadline_exceeded"] and model.turns == 1
     assert len(calls) == 1 and report["evidence"][0]["timed_out"]
+
+
+@pytest.mark.parametrize(("budget", "confirm"), [(2, False), (1, False), (2, True)])
+def test_opt_in_pair_respects_context_and_controller_limits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, budget: int, confirm: bool
+) -> None:
+    monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
+    (tmp_path / "investigation.toml").write_text("parallel_metrics=true")
+    monkeypatch.setattr(service, "agent_llm_is_cli_backed", lambda: False)
+
+    class Pair(ScriptedModel):
+        def invoke(
+            self,
+            messages: list[dict[str, Any]],
+            *,
+            system: str | None = None,
+            tools: list[dict[str, Any]] | None = None,
+        ) -> AgentLLMResponse:
+            assert messages and system and tools
+            self.turns += 1
+            if self.turns == 1:
+                return AgentLLMResponse(
+                    "",
+                    tool_calls=[
+                        ToolCall("a", "aerospike_metrics", {}),
+                        ToolCall("b", "opentelemetry_metrics", {}),
+                    ],
+                )
+            return AgentLLMResponse('{"summary":"Sample collected [E1]","hypotheses":[]}')
+
+    monkeypatch.setattr(service, "default_llm_factory", Pair)
+    context = ContextVar("run", default=False)
+    token = context.set(True)
+    main_thread = get_ident()
+    barrier = Barrier(2, timeout=5)
+    workers = []
+    parallel = budget == 2 and not confirm
+
+    def fetch(self: MetricsEndpoint, *_args: object) -> bytes:
+        workers.append((get_ident(), context.get()))
+        if parallel:
+            barrier.wait()
+        if "aerospike" in self.base_url:
+            return b"aerospike_node_up 1\n"
+        return b"otelcol_exporter_queue_size 2\n"
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    sources = {
+        name: {"base_url": f"https://{name}.invalid"} for name in ("aerospike", "opentelemetry")
+    }
+    try:
+        report = service.investigate(
+            "Inspect queues",
+            15,
+            sources,
+            options=scope.Options(max_reads=budget, confirm_reads=confirm),
+            confirm=lambda *_args: get_ident() == main_thread,
+        )
+    finally:
+        context.reset(token)
+    assert report["status"] == "reported", report
+    assert report["reads_used"] == len(workers) == budget
+    assert [row["id"] for row in report["evidence"]] == [f"E{i + 1}" for i in range(budget)]
+    assert all(row["status"] == "observed" for row in report["evidence"])
+    assert all(active for _, active in workers)
+    if parallel:
+        assert len(set(workers)) == 2
+    else:
+        assert workers == [(main_thread, True)] * budget

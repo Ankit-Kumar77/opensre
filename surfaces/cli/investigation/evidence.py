@@ -1,15 +1,17 @@
-"""Collect bounded, redacted observations for one sequential investigation."""
+"""Collect bounded, redacted observations for one investigation."""
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from threading import Lock
 from time import monotonic
 from typing import Any
 
 from core.domain.correlation.incident_timeline import IncidentTimeline
+from core.llm.types import ToolCall
 from core.tool import (
     BeforeToolCallResult,
     ToolExecutionPatch,
@@ -131,6 +133,7 @@ class EvidenceLedger:
         limits: RunLimits | None = None,
     ) -> None:
         self.limits = limits
+        self._lock = Lock()
         self.timeline = timeline
         self.dependencies = dependencies
         self.sources = sources
@@ -143,7 +146,23 @@ class EvidenceLedger:
         self.records: list[dict[str, Any]] = []
         self.remaining = max_reads
 
+    def allow_parallel_batch(self, calls: Sequence[ToolCall]) -> bool:
+        """Allow at most two independent reads with unambiguous timers and enough budget."""
+        if self.confirm or not self.sources or len(calls) != 2 or self.remaining < 2:
+            return False
+        left, right = calls
+        return (
+            left.id != right.id
+            and left.name in self.sources
+            and right.name in self.sources
+            and self.sources[left.name] != self.sources[right.name]
+        )
+
     def before(self, request: ToolExecutionRequest) -> BeforeToolCallResult | None:
+        with self._lock:
+            return self._reserve(request)
+
+    def _reserve(self, request: ToolExecutionRequest) -> BeforeToolCallResult | None:
         if self.sources is not None and request.tool_call.name not in self.sources:
             return BeforeToolCallResult(blocked=True, reason="Tool outside investigation scope.")
         if self.remaining <= 0:
@@ -191,6 +210,12 @@ class EvidenceLedger:
         return None
 
     def after(
+        self, request: ToolExecutionRequest, result: ToolExecutionResult
+    ) -> ToolExecutionPatch:
+        with self._lock:
+            return self._finish(request, result)
+
+    def _finish(
         self, request: ToolExecutionRequest, result: ToolExecutionResult
     ) -> ToolExecutionPatch:
         # The shared runtime ignores hook exceptions. Fail closed here so a

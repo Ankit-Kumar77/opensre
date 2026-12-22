@@ -47,6 +47,7 @@ class Policy(BaseModel):
     memory_recall: bool = True
     history_enabled: bool = True
     parallel_history: bool = False
+    parallel_metrics: bool = False
     history_periods: list[Literal["day", "week"]] = Field(
         default_factory=lambda: list[Literal["day", "week"]](("day", "week"))
     )
@@ -154,6 +155,7 @@ class Scope:
             "sources": sorted(self.names.values()),
             "tools": [tool.name for tool in self.tools],
             "max_reads": self.reads,
+            "parallel_metrics": self.policy.parallel_metrics and not self.confirm_reads,
             "max_run_seconds": self.policy.max_run_seconds,
             "max_read_seconds": self.policy.max_read_seconds,
             "max_source_failures": self.policy.max_source_failures,
@@ -247,7 +249,14 @@ def select_scope(resolved: Catalog, end: datetime, minutes: int, options: Option
             continue
         if requested and selector not in requested:
             continue
-        tools = diagnostic_tools({service: config}, end, minutes, allowed_tools=allowed_tools)
+        tools = diagnostic_tools(
+            {service: config},
+            end,
+            minutes,
+            allowed_tools=allowed_tools,
+            parallel_metrics=policy.parallel_metrics
+            and not (policy.confirm_reads or options.confirm_reads),
+        )
         if tools:
             available[selector] = tools
     if requested - available.keys():
