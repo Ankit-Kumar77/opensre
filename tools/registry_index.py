@@ -47,6 +47,14 @@ class ToolDescriptor:
 # asserts every entry matches the imported registry, so drift fails loudly.
 def _fallback_descriptors() -> tuple[ToolDescriptor, ...]:
     return (
+        # The lookup inherits from the range tool, not directly from BaseTool.
+        ToolDescriptor(
+            "victoriametrics_lookup",
+            (ToolSurface.ACTION, ToolSurface.CHAT),
+            "victoriametrics",
+            None,
+            "integrations.victoriametrics.tools.metrics",
+        ),
         ToolDescriptor(
             "ask_user_choice",
             (ToolSurface.ACTION,),
