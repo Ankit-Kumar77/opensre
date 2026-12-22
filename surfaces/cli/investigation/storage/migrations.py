@@ -5,12 +5,21 @@ import sqlite3
 
 def migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
-    if version == 2:
+    if version == 3:
         return
+    if version not in (0, 1, 2):
+        raise sqlite3.DatabaseError("Unrecognized incident memory schema.")
     if version == 0:
         _create_entries(conn)
-    elif version != 1:
-        raise sqlite3.DatabaseError("Unrecognized incident memory schema.")
+    if version < 2:
+        _create_queue(conn)
+    conn.execute("""ALTER TABLE entries ADD COLUMN verdict TEXT
+        CHECK(verdict IS NULL OR (origin='investigation' AND verdict IN ('accurate','incorrect','unsupported')))""")
+    conn.execute("ALTER TABLE entries ADD COLUMN reviewed_utc TEXT")
+    conn.execute("PRAGMA user_version=3")
+
+
+def _create_queue(conn: sqlite3.Connection) -> None:
     conn.execute("""CREATE TABLE alert_queue (
         scope TEXT NOT NULL,
         episode TEXT NOT NULL,

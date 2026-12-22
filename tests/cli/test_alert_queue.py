@@ -56,6 +56,8 @@ def test_version_one_history_survives_first_queue_write(tmp_path: Path) -> None:
     store = Store(tmp_path)
     entry = store.add(kind="incident", title="CPU", body="Recovered", sources=("kubernetes",))
     with database(tmp_path, write=True) as conn:
+        conn.execute("ALTER TABLE entries DROP COLUMN verdict")
+        conn.execute("ALTER TABLE entries DROP COLUMN reviewed_utc")
         conn.execute("DROP TABLE alert_queue")
         conn.execute("PRAGMA user_version=1")
     assert store.get(entry.id) == entry

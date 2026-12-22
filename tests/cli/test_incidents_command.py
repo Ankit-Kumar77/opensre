@@ -68,3 +68,44 @@ def test_policy_is_rechecked_for_every_local_command(runner: CliRunner, tmp_path
         ).exit_code
         == 0
     )
+
+
+def test_scoped_review_and_retention(runner: CliRunner, tmp_path: Path) -> None:
+    from surfaces.cli.investigation.storage.database import database
+    from surfaces.cli.investigation.storage.entries import Store
+
+    store = Store(tmp_path)
+    cmd = incidents.incidents_command
+    visible = ["--source", "kubernetes"]
+    wrong, expired, verified, hidden, note = [
+        store.add(
+            kind="incident",
+            origin="operator" if index == 4 else "investigation",
+            title=str(index),
+            body="Observation",
+            sources=("tempo",) if index == 3 else ("kubernetes",),
+        )
+        for index in range(5)
+    ]
+    with database(tmp_path, write=True) as conn:
+        conn.execute("UPDATE entries SET created_utc='2020-01-01T00:00:00+00:00'")
+    store.confirm(verified.id, "Verified", None)
+    for target in (hidden, note):
+        assert (
+            runner.invoke(cmd, [*visible, "review", target.id, "--verdict", "accurate"]).exit_code
+            != 0
+        )
+    args = [*visible, "review", wrong.id, "--verdict", "incorrect"]
+    assert json.loads(runner.invoke(cmd, args).output)["reviewed_utc"]
+    assert runner.invoke(cmd, args).exit_code != 0
+    assert json.loads(runner.invoke(cmd, [*visible, "quality"]).output) == {
+        "accurate": 0,
+        "incorrect": 1,
+        "unsupported": 0,
+        "unreviewed": 2,
+    }
+    retention = [*visible, "prune", "--older-than-days", "30"]
+    assert json.loads(runner.invoke(cmd, retention).output) == {"eligible": 1}
+    assert store.get(expired.id)
+    assert json.loads(runner.invoke(cmd, [*retention, "--yes"]).output) == {"deleted": 1}
+    assert {r.id for r in store.search()} == {wrong.id, verified.id, hidden.id, note.id}

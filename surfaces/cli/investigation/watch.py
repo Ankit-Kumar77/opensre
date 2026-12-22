@@ -82,6 +82,13 @@ class WatchPlan:
             "alerts": group.count,
             "reads": report["reads_used"],
             "metrics": report["metrics"],
+            "evidence": [
+                {
+                    key: row[key]
+                    for key in ("id", "tool", "source", "status", "collected_utc", "duration_ms")
+                }
+                for row in report["evidence"]
+            ],
             "save": memory.get("save", "skipped"),
             "incident_id": memory.get("id"),
         }

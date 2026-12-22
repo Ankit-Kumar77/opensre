@@ -65,6 +65,8 @@ def _render(entry: Entry, *, full: bool = False) -> None:
             f"{entry.created_utc} / {entry.origin} / " + ", ".join(entry.sources), width=width
         )
     )
+    if entry.verdict:
+        click.echo(textwrap.fill(f"Review / {entry.verdict} / {entry.reviewed_utc}", width=width))
     if entry.confirmed_utc:
         click.echo(f"Operator confirmed / {entry.confirmed_utc}")
     if full:
@@ -119,6 +121,7 @@ def search(
                         "sources": e.sources,
                         "origin": e.origin,
                         "confirmed_utc": e.confirmed_utc,
+                        "verdict": e.verdict,
                     }
                     for e in entries
                 ],
@@ -264,3 +267,45 @@ def watch_command(
         raise IncidentError(
             f"Watch stopped ({type(exc).__name__}). Check the port and local configuration."
         ) from exc
+
+
+@incidents_command.command("review")
+@click.argument("entry_id")
+@click.option(
+    "--verdict",
+    required=True,
+    type=click.Choice(["accurate", "incorrect", "unsupported"]),
+    help="Rate the saved report once after independent review.",
+)
+@click.pass_obj
+def review(sources: tuple[str, ...], entry_id: str, verdict: str) -> None:
+    """Record a report verdict separately from confirming a root cause."""
+    _render(_store(sources).review(entry_id, verdict))
+
+
+@incidents_command.command("quality")
+@click.pass_obj
+def quality(sources: tuple[str, ...]) -> None:
+    """Count reviewed and unreviewed reports in scope."""
+    counts = _store(sources).quality()
+    if is_json_output():
+        click.echo(json.dumps(counts))
+    else:
+        for verdict, count in counts.items():
+            click.echo(f"{verdict} / {count}")
+
+
+@incidents_command.command("prune")
+@click.option(
+    "--older-than-days",
+    type=click.IntRange(1, 3650),
+    required=True,
+    help="Keep generated reports for at least this many days.",
+)
+@click.option("--yes", is_flag=True, help="Delete eligible reports. Default previews the count.")
+@click.pass_obj
+def prune(sources: tuple[str, ...], older_than_days: int, yes: bool) -> None:
+    """Expire old generated reports. Preserve reviews, confirmations and manual notes."""
+    count = _store(sources).prune(older_than_days, apply=yes)
+    action = "deleted" if yes else "eligible"
+    click.echo(json.dumps({action: count}) if is_json_output() else f"Reports {action} / {count}")

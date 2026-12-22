@@ -68,7 +68,7 @@ class MemoryPlan:
             sources.add(row["source"])
             tools.add(row["tool"])
             text.append(
-                f"[{row['id']}] {row['source']} / {row['tool']} / {row['status']} / {row.get('timing', '')}"
+                f"[{row['id']}] {row['source']} / {row['tool']} / {row['status']} / {row.get('timing', '')} / {row['collected_utc']} / {row['duration_ms']} ms"
             )
         if self.entries:
             text.append("Past context / " + ", ".join(e.id for e in self.entries))
@@ -114,7 +114,10 @@ def prepare_memory(
                 or not confirm("incident-memory", "send_to_model", json.dumps({"id": key}))
             ):
                 raise ScopeError("Recall denied. No notes were sent to the model.")
-            selected.append(store.get(key))
+            entry = store.get(key)
+            if entry.verdict in ("incorrect", "unsupported"):
+                raise ScopeError("Recall blocked for an incorrect or unsupported report.")
+            selected.append(entry)
     except IncidentError as exc:
         raise ScopeError(str(exc)) from exc
     return MemoryPlan(store, title, tuple(selected))

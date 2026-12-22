@@ -7,7 +7,7 @@ import re
 import secrets
 import sqlite3
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +48,8 @@ class Entry:
     cause: str | None = None
     remediation: str | None = None
     confirmed_utc: str | None = None
+    verdict: str | None = None
+    reviewed_utc: str | None = None
 
     def public(self) -> dict[str, Any]:
         return asdict(self)
@@ -176,3 +178,47 @@ class Store:
         with database(self.home, write=True) as conn:
             self._get(conn, key)
             conn.execute("DELETE FROM entries WHERE id=?", (key,))
+
+    def review(self, key: str, verdict: str) -> Entry:
+        """Record a single independent judgment of a generated report."""
+        if verdict not in ("accurate", "incorrect", "unsupported"):
+            raise IncidentError("Choose accurate, incorrect or unsupported.")
+        with database(self.home, write=True) as conn:
+            entry = self._get(conn, key)
+            if entry.origin != "investigation" or entry.verdict is not None:
+                raise IncidentError("Only unreviewed investigation reports can be rated.")
+            conn.execute(
+                "UPDATE entries SET verdict=?,reviewed_utc=? WHERE id=?",
+                (verdict, datetime.now(UTC).isoformat(), key),
+            )
+            return self._get(conn, key)
+
+    def quality(self) -> dict[str, int]:
+        """Count human ratings only within the operator's permitted source and tool scope."""
+        counts = {"accurate": 0, "incorrect": 0, "unsupported": 0, "unreviewed": 0}
+        with database(self.home) as conn:
+            for row in conn.execute("SELECT * FROM entries WHERE origin='investigation'"):
+                entry = self._decode(row)
+                if self._allowed(entry):
+                    counts[entry.verdict or "unreviewed"] += 1
+        return counts
+
+    def prune(self, days: int, *, apply: bool = False) -> int:
+        """Preview or remove only old, unreviewed, unconfirmed generated reports."""
+        if type(days) is not int or not 1 <= days <= 3650:
+            raise IncidentError("Choose a retention period of 1 to 3650 days.")
+        cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+        with database(self.home, write=apply) as conn:
+            rows = conn.execute(
+                """SELECT * FROM entries WHERE origin='investigation'
+                AND confirmed_utc IS NULL AND created_utc<?""",
+                (cutoff,),
+            )
+            keys = []
+            for row in rows:
+                entry = self._decode(row)
+                if self._allowed(entry) and entry.verdict is None:
+                    keys.append((entry.id,))
+            if apply:
+                conn.executemany("DELETE FROM entries WHERE id=?", keys)
+            return len(keys)

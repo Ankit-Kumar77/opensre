@@ -170,3 +170,17 @@ def test_save_failure_keeps_cited_report(store: Store, monkeypatch: pytest.Monke
     report = service.investigate("check", 30, CATALOG, options=Options(remember="Check"))
     assert report["assessment"]["summary"] == "Node up [E1]"
     assert report["memory"]["save"] == "failed"
+
+
+@pytest.mark.parametrize("verdict", ["incorrect", "unsupported"])
+def test_rejected_findings_cannot_reenter_model_context(store: Store, verdict: str) -> None:
+    entry = store.add(
+        kind="incident",
+        origin="investigation",
+        title="Wrong",
+        body="Stale assumption",
+        sources=("aerospike",),
+    )
+    store.review(entry.id, verdict)
+    with pytest.raises(ScopeError, match="Recall blocked"):
+        service.investigate("check", 30, CATALOG, options=Options(recall=(entry.id,)))
