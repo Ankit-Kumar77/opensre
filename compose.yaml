@@ -1,0 +1,20 @@
+services:
+  opensre:
+    build: .
+    image: opensre-custom:local
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    volumes:
+      - state:/home/opensre/.opensre-custom
+      - workspace:/workspace
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["--help"]
+volumes:
+  state:
+  workspace:

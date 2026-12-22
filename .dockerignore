@@ -55,3 +55,15 @@ coverage
 *.test.js
 *.spec.js
 tests
+
+# Private runtime material can also occur below source directories.
+**/.env
+**/.env.*
+**/.opensre-custom
+**/.venv
+**/__pycache__
+**/*.pem
+**/*.key
+**/*.sqlite*
+**/*.log
+reports
