@@ -232,7 +232,7 @@ For shared deployments, protect the file and connector settings from edits, pin 
 | Incident | Start with | Check against |
 | --- | --- | --- |
 | Pod restarts or pending workloads | Kubernetes | VictoriaMetrics, deployment history |
-| Latency or elevated errors | Grafana or VictoriaMetrics | Tempo traces and OpenSearch logs |
+| Latency or elevated errors | Grafana or VictoriaMetrics | Tempo traces and Loki or OpenSearch logs |
 | Database saturation | The affected database connector | Workload metrics and recent changes |
 | Failed rollout | Argo CD or Helm | Kubernetes events and Jenkins builds |
 | Missing telemetry | OpenTelemetry Collector | Backend ingestion metrics and Alertmanager |
@@ -260,6 +260,44 @@ Use `uv run --frozen opensre integrations setup <service>` and then `uv run --fr
 uv run --frozen opensre investigate --minutes 45 "Check cart pod restarts, previous logs, HPA conditions and recent deployment revisions."
 uv run --frozen opensre investigate "Trace the slow checkout requests in Tempo. Which spans took the longest?"
 ```
+
+### Connect directly to Loki
+
+Use `loki` to query a Loki endpoint independently of Grafana. Existing Grafana datasource queries continue to use `grafana` and `query_grafana_logs`. Choose the source you intend to read to avoid counting the same logs twice.
+
+Run the setup command with a read-only credential restricted to the intended tenant. The required base URL can include a reverse proxy prefix. Omit the query endpoint suffix, credentials, query string and fragment. The second required input is a JSON object of fixed exact label matches, such as `{"cluster":"east","namespace":"payments"}`. Choose labels actually indexed on your streams. Every query must match **all** fixed labels. One incorrect label can produce an empty result even when access verification succeeds.
+
+```bash
+uv run --frozen opensre integrations setup loki
+uv run --frozen opensre integrations verify loki
+uv run --frozen opensre investigate --source loki --list-sources
+uv run --frozen opensre investigate --source loki --minutes 15 --confirm-reads "Check checkout service logs for dependency timeouts."
+```
+
+For environment-based setup, supply the following values through your deployment configuration. Use your secret manager for tokens. A configured local integration takes precedence over environment settings.
+
+| Setting | When to supply it |
+| --- | --- |
+| `LOKI_URL` | Required Loki base URL. Use HTTPS whenever sending credentials. |
+| `LOKI_LABELS` | Required JSON object with 1 to 10 unique labels. Names use letters, digits and underscores, cannot begin with a digit or double underscore, and are at most 64 characters. Values are 1 to 128 ASCII letters, digits, underscores, dots, slashes, colons or hyphens. |
+| `LOKI_TENANT_ID` | Optional single tenant for `X-Scope-OrgID`. Omit if the gateway sets it. Cross-tenant queries are disabled. |
+| `LOKI_TOKEN` | Optional read token. Used as a bearer token by default. Omit only for an endpoint that permits anonymous reads. |
+| `LOKI_USERNAME` | Optional Basic authentication username. If supplied, `LOKI_TOKEN` is required and acts as the password. |
+
+Verification performs a scoped read of the last five minutes. An empty successful response confirms access only. Check the labels and time window if expected records are missing. For multiple instances, use the exact selector shown by `investigate --list-sources`.
+
+The `loki_logs` tool accepts additional exact `service_name`, `namespace` and `pod` labels, plus an optional case-sensitive `contains` substring of at most 128 printable characters. A conflicting filter is rejected before querying. The agent cannot submit raw LogQL or change the configured endpoint or tenant. Keep credentials out of filters because query text can appear in backend access logs. In general chat the lookback defaults to 30 minutes (1 through 1440). In an investigation the operator's `--minutes` controls it. For automatic investigation, verify this sample first and replace the match with your own alert label.
+
+```bash
+uv run --frozen opensre incidents --source loki watch --match cluster=east --tool loki_logs --port 9099 --check
+```
+
+The watcher still needs a listener token. The alert match controls admission independently of the fixed log labels. Restrict access on the Loki gateway as well. See the [Loki HTTP API](https://grafana.com/docs/loki/latest/reference/loki-http-api/) for tenant and query semantics.
+
+- The reader returns up to 40 recent lines by default. The agent can request a smaller `limit` down to 1. It asks for one extra line to detect truncation and orders results across streams by timestamp. Checks reject unexpected streams, out-of-window records, redirects, compressed bodies and responses over 2 MiB.
+- The reader uses the same bounded transient retry and cooldown policy as the custom metrics readers, scoped to its endpoint, tenant and credentials. Authentication failures and rate limits return unavailable results.
+- Messages are limited to 512 characters. Common credential patterns suppress the line text. Emails and IP addresses in messages are masked. Treat remaining text and identifiers as potentially sensitive. The configured model can receive log content. Use only approved sources and models.
+- Selected labels, UTC timestamps, severity and structured trace IDs can link observations to other sources. The incident timeline and saved summaries omit raw log rows. A timeout observation alone cannot establish its cause.
 
 ### Add metrics endpoints
 
