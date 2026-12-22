@@ -90,7 +90,7 @@ uv run --frozen opensre incidents prune --older-than-days 90
 
 ### Control load and permissions
 
-Add `parallel_history = true` at the top of `investigation.toml` to allow concurrent comparisons. The default is false. Only an explicit VictoriaMetrics request for both `--compare day` and `--compare week` can run two comparison reads together. Current data must pass validation first. Each comparison reserves a read. The output follows your requested order even if one fails. Interactive confirmation always keeps these reads sequential. The model's diagnostic reads remain sequential.
+Add `parallel_history = true` at the top of `investigation.toml` to allow concurrent comparisons. The default is false. Only an explicit VictoriaMetrics request for both `--compare day` and `--compare week` can run two comparison reads together. Current data must pass validation first. Each comparison reserves a read. The output follows your requested order even if one fails. Interactive confirmation always keeps these reads sequential. Model-selected metrics reads have a separate opt-in setting, `parallel_metrics`.
 
 The investigation checks the policy again at diagnostic boundaries. A changed or unreadable policy can stop further reads and report saving. It cannot recall data already sent or interrupt a request in flight. Protect the file from edits and replace it atomically. To revoke all investigation access, set `enabled = false`. Removing the file restores defaults for new runs.
 
@@ -226,6 +226,25 @@ max_correlation_seconds = 120
 All settings are optional. Defaults are enabled, no required selection or confirmation, all configured diagnostic sources and reviewed tools, 16 attempts and 1440 minutes maximum. If you set `max_minutes` below 30, supply a compliant `--minutes` explicitly. Empty allowlists authorize nothing. Set `enabled = false` to disable investigations. Invalid files stop the command. Flags can only narrow the file's permissions.
 
 For shared deployments, protect the file and connector settings from edits, pin the process home and environment, and give the process read-only credentials for the intended environment. Anyone who controls the executable or its environment can change local policy. The investigation policy applies to `investigate`, the watcher and relevant incident memory operations. General chat, `ask`, setup, verification and other commands have separate permissions. Keep the investigation process isolated from unrelated credentials and use a trusted model.
+
+## Control investigation time and load
+
+These optional settings belong at the top level of `investigation.toml`, before any tables. Choose limits that leave enough time for the model and your slowest useful checks. The example values are illustrative. Run `uv run --frozen opensre investigate --list-sources` to inspect the effective policy without reading from connectors.
+
+```toml
+max_run_seconds = 180
+max_read_seconds = 10
+max_source_failures = 3
+parallel_metrics = false
+```
+
+- `max_run_seconds` accepts 1 to 86400 seconds. The timer includes setup, confirmations, history, model turns and diagnostics. At expiry the agent stops scheduling work at the next cancellation check. Inspect the evidence collected so far. An expired run cannot publish a diagnosis or save one to incident memory.
+- `max_read_seconds` accepts 1 to 3600 seconds. It starts after approval. The agent discards late observations and records the read as unavailable. Both time limits default to unset. Existing connector timeouts and the read budget still apply. `max_minutes` controls the incident lookback window.
+- The shared metrics and Loki HTTP reader caps its request and retry budget at the shortest of 12 seconds, the configured read limit and remaining run time. Other transports keep their own retry policies. These deadlines are cooperative. A blocking call, model response or confirmation prompt can take longer. Use a process supervisor if a hard stop is required.
+- `max_source_failures` accepts 1 to 16 and defaults to 3. Consecutive unavailable reads pause that exact source for the rest of this run. A successful, empty or partial response resets the count before the circuit opens. Other sources can continue. Blocked attempts still consume read budget. A new investigation starts with fresh counts. Separate endpoint cooldowns can persist.
+- `parallel_metrics` defaults to false. Set it to true to allow a pair of Aerospike, OpenTelemetry Collector or YugabyteDB metrics reads from different sources to overlap. The model must request exactly two eligible calls in the same batch with distinct call IDs and at least two reads left. Confirmation forces sequential execution. Evidence IDs follow recording order, which can differ from request order. Match observations by ID and source. No additional sources are enabled.
+
+Use `uv run --frozen opensre --json investigate "Check service health"` with your permitted source selectors. In `metrics.by_source`, compare `reads`, `unavailable`, `timed_out`, `total_ms` and `max_ms`. Overlapping durations can sum to more than elapsed run time. `timed_out` counts late observations discarded at the investigation boundary. Earlier network failures may appear only under `unavailable`. Check `metrics.open_circuits`, `metrics.circuit_skips` and `metrics.deadline_exceeded` before treating missing data as evidence of recovery.
 
 ## Choose data sources
 
