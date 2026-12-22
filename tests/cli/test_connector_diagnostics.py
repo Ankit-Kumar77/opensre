@@ -19,6 +19,7 @@ from core.tool import ToolExecutionHooks, availability_view
 from core.tool.execution import execute_tool_calls
 from integrations.catalog import classify_integrations, load_env_integrations
 from integrations.kubernetes.client import KubernetesClient
+from integrations.loki import LokiClient
 from integrations.metrics_endpoint import MetricsEndpoint
 from surfaces.cli.investigation.evidence import EvidenceLedger
 from surfaces.cli.investigation.tools import diagnostic_tools
@@ -415,3 +416,58 @@ def test_nginx_single_source(monkeypatch: pytest.MonkeyPatch) -> None:
     assert [s["metric"] for s in data["samples"]] == ["nginx_connections_active"]
     assert "sensitive" not in result.content
     assert _run(sources, "nginx_metrics", focus="upstreams").details["status"] == "empty"
+
+
+def test_loki_nginx_scope_and_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fetch(client: LokiClient, params: dict[str, str], deadline: float) -> bytes:
+        assert deadline > 0 and client.config.base_url == "https://logs.invalid"
+        assert params["query"] == '{job="nginx-access"}'
+        end = int(params["end"])
+        assert end - int(params["start"]) == 23 * 60 * 10**9
+        messages = [
+            json.dumps(
+                {
+                    "status": HTTPStatus.OK,
+                    "request_time": "0.450",
+                    "upstream_status": f"{HTTPStatus.BAD_GATEWAY.value}, {HTTPStatus.OK.value}",
+                    "upstream_response_time": "0.300, 0.080",
+                    "uri": "/private",
+                }
+            ),
+            json.dumps(
+                {"status": HTTPStatus.GATEWAY_TIMEOUT, "request_time": 1.2, "upstream_status": "-"}
+            ),
+            json.dumps({"status": HTTPStatus.OK, "request_time": "NaN"}),
+            "unstructured",
+        ]
+        stream = {
+            "stream": {"job": "nginx-access"},
+            "values": [[str(end - i), msg] for i, msg in enumerate(messages, 1)],
+        }
+        return json.dumps(
+            {"status": "success", "data": {"resultType": "streams", "result": [stream]}}
+        ).encode()
+
+    monkeypatch.setattr(LokiClient, "_fetch", fetch)
+    sources = _resolve(
+        {"loki": {"base_url": "https://logs.invalid", "labels": {"job": "nginx-access"}}}
+    )
+    tools = diagnostic_tools(
+        sources, datetime.now(UTC), 23, allowed_tools=frozenset({"loki_nginx_access"})
+    )
+    assert len(tools) == 1
+    for key in ("minutes", "endpoint", "query", "labels", "limit", "contains"):
+        assert tools[0].validate_public_input({key: "override"})
+    result = _run(sources, "loki_nginx_access")
+    data = json.loads(json.loads(result.content)["observations"])["summary"]
+    assert data["requests"] == 2 and data["skipped_lines"] == 2
+    assert data["client_status_counts"] == {
+        str(HTTPStatus.OK.value): 1,
+        str(HTTPStatus.GATEWAY_TIMEOUT.value): 1,
+    }
+    assert data["upstream_status_counts"] == {
+        str(HTTPStatus.OK.value): 1,
+        str(HTTPStatus.BAD_GATEWAY.value): 1,
+    }
+    assert data["mean_request_seconds"] == 0.825 and data["max_upstream_seconds"] == 0.3
+    assert result.details["status"] == "partial" and "private" not in result.content

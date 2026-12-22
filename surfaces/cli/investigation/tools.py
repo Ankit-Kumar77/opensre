@@ -116,6 +116,7 @@ DIAGNOSTICS = {
     "kubernetes_get_events": Diagnostic(("field_selector",), ("events",)),
     "query_grafana_metrics": Diagnostic(("metric_name", "service_name"), ("metrics",)),
     "query_grafana_annotations": Diagnostic(("tags",), ("annotations",), "time_range_minutes"),
+    "loki_nginx_access": Diagnostic((), ("summary",), "minutes"),
     "loki_logs": Diagnostic(
         ("service_name", "namespace", "pod", "contains", "limit"), ("logs",), "minutes"
     ),
