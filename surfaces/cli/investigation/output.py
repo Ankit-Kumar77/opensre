@@ -41,7 +41,9 @@ def _timeline(data: dict[str, Any]) -> None:
     for row in events[:12]:
         at = row["at_utc"].removesuffix("+00:00").replace("T", " ")
         context = " / ".join(
-            row[k] for k in ("detail", "cluster", "namespace", "pod", "service") if row.get(k)
+            row[k]
+            for k in ("detail", "environment", "cluster", "namespace", "pod", "service")
+            if row.get(k)
         )
         line(
             f"{at} [{row['id']}] [{row['evidence']}] {row['source']} / {row['kind'].replace('_', ' ')}"
@@ -50,6 +52,26 @@ def _timeline(data: dict[str, Any]) -> None:
     if data["outside_window"] or data["omitted"]:
         line(f"Outside window / {data['outside_window']}   Omitted by sampling / {data['omitted']}")
     line(_matching(data["within_seconds"]))
+    if data.get("domain_restricted") and data["within_seconds"]:
+        line("Matching restricted to sources in the same configured domain.")
+    groups = data.get("groups", [])
+    if groups:
+        line("Shared observations across sources (association only)")
+        for group in groups[:3]:
+            line(
+                f"{group['match']} {group['value']} / {len(group['sources'])} sources / {group['span_seconds']:g}s span"
+            )
+            for source, kind, key, ref in zip(
+                group["sources"], group["kinds"], group["events"], group["evidence"], strict=True
+            ):
+                note = " / partial" if ref in group["partial_evidence"] else ""
+                if ref in group["operator_service_evidence"]:
+                    note += " / configured service"
+                line(f"  [{key}] [{ref}] {source} / {kind.replace('_', ' ')}{note}")
+        if len(groups) > 3 or data.get("groups_omitted"):
+            line(
+                f"Showing {min(3, len(groups))} of {len(groups) + data.get('groups_omitted', 0)} groups. Use --json for up to eight."
+            )
     if links:
         line("Check these associations before drawing conclusions.")
         for link in links[:6]:
@@ -98,6 +120,13 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
             click.echo("No permitted sources. Check integrations setup and investigation.toml.")
         for name, tools in sorted(report["sources"].items()):
             click.echo(f"\n{name}")
+            if report.get("correlation_domains") is not None and report["correlate_within"]:
+                domain = report["correlation_domains"].get(name)
+                click.echo(
+                    f"  Correlation domain / {domain}"
+                    if domain
+                    else "  Excluded from automatic links"
+                )
             for tool in tools:
                 click.echo(f"  {tool}")
         return

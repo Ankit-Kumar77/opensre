@@ -108,6 +108,9 @@ def investigate(
             and not scope.confirm_reads,
             "history_periods": scope.policy.history_periods if scope.policy.history_enabled else [],
             "sources": scope.inventory,
+            "correlation_domains": None
+            if scope.policy.correlation_domains is None
+            else {name: scope.policy.correlation_domains.get(name) for name in scope.inventory},
             "max_reads": scope.reads,
             "correlate_within": scope.correlate_within,
             "dependency_map": scope.dependency_map,

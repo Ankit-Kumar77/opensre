@@ -17,6 +17,7 @@ from integrations.loki import LokiClient
 from integrations.victoriametrics.client import VictoriaMetricsClient
 from surfaces.cli.investigation import scope, service
 from surfaces.cli.investigation.evidence import _payload
+from surfaces.cli.investigation.output import render_report
 from surfaces.cli.investigation.signals import signals
 from tests.cli.test_investigate import ScriptedModel
 
@@ -307,3 +308,26 @@ def test_plan_alarm_and_log_group(
         )
         assert groups[0]["operator_service_evidence"] == ["E2", "E3"]
         assert groups[0]["partial_evidence"] == ["E1"]
+
+
+def test_domain_preview_excludes_unselected_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
+    (tmp_path / "investigation.toml").write_text(
+        '[correlation_domains]\nalertmanager="prod"\nterraform="hidden"\n', encoding="utf8"
+    )
+    resolved = {
+        name: {"base_url": f"https://{name}.invalid"}
+        for name in ("victoriametrics", "alertmanager", "terraform")
+    }
+    options = scope.Options(preview=True, sources=("alertmanager", "victoriametrics"))
+    report = service.investigate("", 30, resolved, options=options)
+    assert report["correlation_domains"] == {"alertmanager": "prod", "victoriametrics": None}
+    render_report(report, 30)
+    text = capsys.readouterr().out
+    assert (
+        "Correlation domain / prod" in text
+        and "Excluded from automatic links" in text
+        and "hidden" not in text
+    )
