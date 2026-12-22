@@ -18,7 +18,41 @@ uv run --frozen opensre investigate --minutes 45 "Why are checkout pods restarti
 uv run --frozen opensre --json investigate "What could explain the rise in checkout latency?"
 ```
 
-The incident description is required except for source preview or `--history-only`. The optional `--minutes` lookback defaults to 30 and accepts 1 through 1440. The requested UTC window ends when the investigation starts. Relative queries may end slightly later as tools run. Some sources expose only their current state or recent observations.
+The incident description is required except for source preview, `--history-only` or `--interactive`. The optional `--minutes` lookback defaults to 30 and accepts 1 through 1440. The requested UTC window ends when the investigation starts. Relative queries may end slightly later as tools run. Some sources expose only their current state or recent observations.
+
+## Ask follow-up questions
+
+Use `investigate --interactive` (or `-i`) to keep a read-only investigation open in your terminal. You can provide the first question on the command line or wait for the prompt. Choose sources with `investigate --list-sources` before starting. General chat has separate permissions.
+
+```bash
+uv run --frozen opensre investigate -i --source kubernetes --minutes 30 --max-reads 6 --confirm-reads
+```
+
+At the prompt, try the following sequence.
+
+```text
+Why are checkout pods restarting in production?
+Compare those pods with ready replicas of the same service. What differs?
+/compare
+Which events support the leading explanation?
+/scope
+/exit
+```
+
+Each question starts a new investigation with the same permitted tools, sources, confirmation rules and lookback duration. Each has a fresh read budget, deadline and UTC window ending at that question. The original incident and the latest three cited report summaries provide context. Previous evidence IDs belong to their own report. A new finding needs fresh observations. Inconclusive turns leave the previous context intact.
+
+| Local command | Effect |
+| --- | --- |
+| `/scope` | Show initial permitted sources, tools, per-question budget and confirmation mode. |
+| `/history` | Review up to six recent cited report summaries, windows and read statuses. |
+| `/compare` | Review the last two cited reports and differences in which tools returned observations. A missing read cannot establish recovery. |
+| `/clear` | Forget the incident and summaries for future questions. The permitted scope stays fixed. |
+| `/help` | List local commands. |
+| `/exit` | End the session. |
+
+These commands run locally without model or connector reads. The session keeps bounded summaries in memory. Clearing context does not erase terminal scrollback, saved incidents or provider logs. Keep credentials out of questions. Start a new session to change scope. If the resolved configuration, tool selection or policy changes, the next investigation stops before submitting its question.
+
+`--remember`, `--recall` and explicit metric history options apply only to the first question. A later question does not automatically repeat a historical query. Use a separate invocation with `--history-query` and `--compare day` for an exact previous-day comparison. Interactive mode requires a terminal and cannot be combined with `--json`, `--list-sources` or `--history-only`.
 
 ## Incident memory and knowledge base
 
