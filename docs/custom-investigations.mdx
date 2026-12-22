@@ -46,6 +46,7 @@ Each question starts a new investigation with the same permitted tools, sources,
 | `/scope` | Show initial permitted sources, tools, per-question budget and confirmation mode. |
 | `/history` | Review up to six recent cited report summaries, windows and read statuses. |
 | `/compare` | Review the last two cited reports and differences in which tools returned observations. A missing read cannot establish recovery. |
+| `/report FILE.md` | Export the latest reported or inconclusive investigation to a new file. Use a path without enclosing quotes. |
 | `/clear` | Forget the incident and summaries for future questions. The permitted scope stays fixed. |
 | `/help` | List local commands. |
 | `/exit` | End the session. |
@@ -53,6 +54,47 @@ Each question starts a new investigation with the same permitted tools, sources,
 These commands run locally without model or connector reads. The session keeps bounded summaries in memory. Clearing context does not erase terminal scrollback, saved incidents or provider logs. Keep credentials out of questions. Start a new session to change scope. If the resolved configuration, tool selection or policy changes, the next investigation stops before submitting its question.
 
 `--remember`, `--recall` and explicit metric history options apply only to the first question. A later question does not automatically repeat a historical query. Use a separate invocation with `--history-query` and `--compare day` for an exact previous-day comparison. Interactive mode requires a terminal and cannot be combined with `--json`, `--list-sources` or `--history-only`.
+
+## Export an incident handoff
+
+For a single model-led investigation, pass `--report FILE.md` with the incident description. In an interactive session use `/report FILE.md`. Use a private folder and a new filename. Existing files are never overwritten. The latest interactive export is cleared by `/clear` and can be an inconclusive investigation even when `/history` contains only cited reports.
+
+```bash
+uv run --frozen opensre investigate --source kubernetes --confirm-reads --report incident.md "Investigate the checkout restart spike"
+```
+
+The Markdown draft includes the UTC window, findings, hypothesis checks, observed timeline, evidence references, limitations and operator follow-up. Review it before sharing. A probable cause needs human confirmation. The export omits raw tool payloads and connection settings, but summaries and infrastructure identifiers can be sensitive. Exports do not require a saved incident. A failed export does not undo a separately requested incident save.
+
+## Benchmark reviewed incidents
+
+Use a private directory outside the checkout. Record a case ID and expected decision independently before reviewing the output. Include healthy controls and incomplete or contradictory evidence alongside incidents with independently established causes. Choose a window in which the evidence is actually available. A previous ticket by itself cannot reproduce a past incident.
+
+Capture the full JSON report for each case. The following shell examples use new filenames in the current directory. Redirection can overwrite files. Use only a permitted staging source with an appropriate read policy. Global JSON mode cannot prompt for confirmations. If your policy requires confirmations, keep it in place and use interactive testing and manual review instead.
+
+```bash
+uv run --frozen opensre --json investigate --source kubernetes --max-reads 6 --report rollout.md "What explains checkout restarts?" > rollout.json
+uv run --frozen opensre --json investigate --source kubernetes --max-reads 6 "Is checkout unhealthy?" > control.json
+```
+
+Create `cases.json` alongside the reports. The example assumes an engineer independently confirmed the first proposed cause and the second case should withhold a cause. Replace those judgments with your own.
+
+```json
+[
+  {"id": "rollout", "expected": "cause", "correct": true},
+  {"id": "control", "expected": "abstain"}
+]
+```
+
+- Use 1–100 unique IDs of 1–64 lowercase letters, digits, underscores or hyphens, starting with a letter or digit. Each ID identifies a regular adjacent JSON file of at most 2 MB with the same stem. Use model-led reports, not previews or history-only checks.
+- For `cause` include `correct` only when the report proposes a probable cause. Set it to true or false after independent review. A withheld diagnosis on a known-cause case is a miss. For `abstain` omit `correct`. Any proposed cause on that case is a false positive.
+- Inconclusive and error reports count as failures, never successful abstentions. Invalid scope or malformed input must be corrected before scoring. Keep failed trials in your evaluation record.
+- The command reads local files only and applies the incident memory policy to the report scope. Repeat `--source` before `benchmark` for all included sources if required.
+
+```bash
+uv run --frozen opensre --json incidents --source kubernetes benchmark cases.json
+```
+
+Exit code 0 means all labeled cases passed, 1 means at least one missed expectation or failed run, and 2 indicates an input or policy error. Rates are fractions, with null for an absent denominator. Known-cause recall uses all expected-cause cases. The false-positive rate uses all abstention cases. Review failed runs separately. Duration p95 uses the nearest rank. Scores depend on the supplied labels and reports. They do not independently verify the facts.
 
 ## Incident memory and knowledge base
 

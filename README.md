@@ -117,7 +117,7 @@ Manage updates explicitly through Git. `opensre update --check` compares upstrea
 
 ## Deployment
 
-This branch runs from a terminal. The upstream account service, web app and inbound chat daemon have been removed. See [standalone deployment](DEPLOYMENT.md) for the CLI container.
+This branch runs from a terminal. The upstream account service, web app and inbound chat daemon have been removed. See [standalone deployment](DEPLOYMENT.md) for source and Compose setup, a loopback smoke test, staging checks and rollback. Use `investigate -i` for scoped follow-ups, `investigate --report incident.md` with an incident question for a new Markdown handoff, and `incidents benchmark cases.json` for reviewed runs.
 
 ## How OpenSRE Works
 
