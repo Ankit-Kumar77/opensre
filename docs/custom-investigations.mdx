@@ -365,6 +365,49 @@ For alert automation, configure the listener token, replace the sample label and
 uv run --frozen opensre incidents --source dns watch --tool dns_lookup --match cluster=east --port 9099 --check
 ```
 
+### Terraform plan diagnostics
+
+Choose a saved plan from the workspace and environment you intend to investigate. The `terraform_plan_summary` tool reads one operator-selected export. It has no model-controlled arguments, runs no Terraform commands and makes no backend or provider requests.
+
+**Protect the export.** [Terraform show](https://developer.hashicorp.com/terraform/cli/commands/show) can reveal sensitive values in JSON. Use a restricted directory outside source control and shared logs. Keep the binary plan and the JSON private. If you already have a saved plan, export it from the appropriate Terraform working directory. The following example assumes an existing private directory and a POSIX shell.
+
+```bash
+(umask 077 && terraform show -json reviewed.tfplan > "$HOME/private/plan.json")
+```
+
+Use interactive setup or configure these environment variables.
+
+| Setting | Value |
+| --- | --- |
+| `TERRAFORM_PLAN_JSON` | Required absolute path to a local, regular UTF-8 `.json` file, up to 16 MiB. Use a [Terraform JSON plan](https://developer.hashicorp.com/terraform/internals/json-format#plan-representation) with format version 1.x. State exports, raw binary plans and symlink files are rejected. |
+| `TERRAFORM_SERVICE` | Optional service name for timeline correlation. Leave blank for a shared plan covering multiple services. Use an exact name matching the other sources, up to 128 characters, starting with an ASCII letter, digit or underscore. Dots, colons and hyphens are also allowed after the first character. |
+
+```bash
+uv run --frozen opensre integrations setup terraform
+uv run --frozen opensre integrations verify terraform
+uv run --frozen opensre investigate --source terraform --list-sources
+uv run --frozen opensre investigate --source terraform --confirm-reads "Summarize destructive proposals separately from reported drift. What still needs confirmation?"
+```
+
+Verification checks that the file is readable and recognizable. It does not establish that the plan is current or was applied. The tool rereads the configured file on each call. Replace it atomically when publishing a new export. Recheck the service binding when changing workspaces.
+
+- The summary counts all resource actions. Deletes and both replacement orders count as destructive proposals. Moves and imports can overlap other actions. Forgetting a resource removes management and is counted separately from deletion.
+- The report prioritizes destructive entries and shows up to 20 proposed changes and 20 drift entries. Use each zero-based index to inspect the corresponding `resource_changes` or `resource_drift` entry privately. Resource types can appear in evidence. Addresses, instance keys, variables, attribute values and outputs are omitted.
+- Partial evidence can indicate a failed or incomplete plan, deferred work, unknown actions or truncated detail. Missing drift evidence does not establish that live infrastructure matches configuration.
+- The plan timestamp, when present, marks planning only. No file modification time is substituted. A service link indicates proximity to other evidence under the operator-supplied name. Confirm actual deployment and timing independently before attributing an incident.
+
+To compare the plan with an approved Loki stream, select both sources and restrict the tools. Adjust the lookback to cover the incident.
+
+```bash
+uv run --frozen opensre investigate --source terraform --source loki --tool terraform_plan_summary --tool loki_logs --minutes 60 --confirm-reads "Compare plan timing with service errors. Identify any independent evidence of an apply."
+```
+
+For alert-driven reads, set the listener token and adjust the match to your environment. The alert cannot change the configured file.
+
+```bash
+uv run --frozen opensre incidents --source terraform watch --tool terraform_plan_summary --match cluster=east --port 9099 --check
+```
+
 ### NGINX diagnostics
 
 Point `NGINX_URL` at an approved [NGINX Prometheus Exporter](https://github.com/nginx/nginx-prometheus-exporter#exported-metrics) base URL. Omit `/metrics`. The connector expects Prometheus text. A raw [stub_status](https://nginx.org/en/docs/http/ngx_http_stub_status_module.html) page will fail verification. `NGINX_TOKEN` is optional and requires HTTPS. Alternatively, use interactive setup.
