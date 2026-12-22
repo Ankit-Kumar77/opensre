@@ -344,3 +344,22 @@ def prune(sources: tuple[str, ...], older_than_days: int, yes: bool) -> None:
     count = _store(sources).prune(older_than_days, apply=yes)
     action = "deleted" if yes else "eligible"
     click.echo(json.dumps({action: count}) if is_json_output() else f"Reports {action} / {count}")
+
+
+@incidents_command.command("benchmark")
+@click.argument("manifest", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.pass_obj
+def benchmark_command(sources: tuple[str, ...], manifest: Path) -> None:
+    """Score a reviewed JSON manifest against adjacent investigation reports offline."""
+    from surfaces.cli.investigation.benchmark import benchmark
+
+    result = benchmark(manifest, sources)
+    if is_json_output():
+        click.echo(json.dumps(result))
+    else:
+        for name, value in result.items():
+            click.echo(
+                f"{name.replace('_', ' ').title()} / {value if value is not None else 'n/a'}"
+            )
+    if result["pass_rate"] < 1:
+        raise click.exceptions.Exit(1)

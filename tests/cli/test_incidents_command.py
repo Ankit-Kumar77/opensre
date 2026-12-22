@@ -109,3 +109,53 @@ def test_scoped_review_and_retention(runner: CliRunner, tmp_path: Path) -> None:
     assert store.get(expired.id)
     assert json.loads(runner.invoke(cmd, [*retention, "--yes"]).output) == {"deleted": 1}
     assert {r.id for r in store.search()} == {wrong.id, verified.id, hidden.id, note.id}
+
+
+def test_benchmark_counts_failed_runs_and_requires_review(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    manifest = tmp_path / "cases.json"
+    cases = []
+    for index, (expected, decision, correct) in enumerate(
+        [
+            ("cause", "probable", True),
+            ("cause", "probable", False),
+            ("cause", "no_support", None),
+            ("abstain", "no_support", None),
+            ("abstain", "probable", None),
+            ("abstain", None, None),
+        ]
+    ):
+        cases.append({"id": str(index), "expected": expected, "correct": correct})
+        report = {
+            "scope": {"sources": ["aerospike"], "tools": ["aerospike_metrics"]},
+            "status": "reported" if decision else "inconclusive",
+            "reads_used": 2,
+            "assessment": {
+                "summary": "observed [E1]",
+                "probable_cause": "private detail [E1]"
+                if decision == "probable"
+                else "Insufficient cited evidence.",
+            }
+            if decision
+            else {},
+            "metrics": {"duration_ms": index * 10, "rca_decision": decision},
+        }
+        (tmp_path / f"{index}.json").write_text(json.dumps(report))
+    manifest.write_text(json.dumps(cases))
+    args = ["benchmark", str(manifest)]
+    result = runner.invoke(incidents.incidents_command, args)
+    assert result.exit_code == 1 and "private" not in result.output
+    data = json.loads(result.output)
+    assert data["cases"] == 6 and data["pass_rate"] == data["known_cause_recall"] == data[
+        "false_positive_rate"
+    ] == pytest.approx(1 / 3)
+    assert data["failed_runs"] == data["wrong_causes"] == data["missed_causes"] == 1
+    assert data["p95_duration_ms"] == 50
+    assert (
+        runner.invoke(incidents.incidents_command, ["--source", "kubernetes", *args]).exit_code == 2
+    )
+    manifest.write_text(json.dumps([cases[0], cases[3]]))
+    assert runner.invoke(incidents.incidents_command, args).exit_code == 0
+    manifest.write_text('[{"id":"0","expected":"cause"}]')
+    assert runner.invoke(incidents.incidents_command, args).exit_code == 2
