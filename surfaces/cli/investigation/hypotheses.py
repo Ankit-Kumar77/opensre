@@ -187,7 +187,9 @@ Keep summary factual. Do not supply a probable_cause field. Give safe next check
 
 
 def probable_cause(rows: list[dict[str, Any]]) -> str | None:
-    """A single supported candidate may be reported as probable, never as proven."""
+    """Require a unique supported explanation and tested counterevidence for every rival."""
+    if any(row["status"] not in {"supported", "challenged"} for row in rows):
+        return None
     supported = [r for r in rows if r["status"] == "supported"]
     if len(supported) != 1:
         return None

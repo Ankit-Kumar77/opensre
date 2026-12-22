@@ -252,14 +252,28 @@ def investigate(
     report["metrics"]["supported_hypotheses"] = sum(
         row["status"] == "supported" for row in hypotheses
     )
+    metrics_report = report["metrics"]
     if cause:
+        metrics_report["rca_decision"] = "probable"
         findings["probable_cause"] = cause
     else:
         if findings.pop("remediation", None):
             report["metrics"]["rejected_fields"].append("remediation")
-        report["message"] = (
-            "No single cause passed the evidence checks. Treat this as an observation report."
-        )
+        if metrics_report["supported_hypotheses"] > 1:
+            metrics_report["rca_decision"] = "multiple_supported"
+            report["message"] = (
+                "Multiple causes have support. Check which prediction distinguishes them."
+            )
+        elif metrics_report["supported_hypotheses"]:
+            metrics_report["rca_decision"] = "unresolved_alternatives"
+            report["message"] = (
+                "A competing cause remains unresolved. Review conflicting or unverified checks."
+            )
+        else:
+            metrics_report["rca_decision"] = "no_support"
+            report["message"] = (
+                "No cause passed the evidence checks. Treat this as an observation report."
+            )
     report.update(
         status="reported",
         hypotheses=hypotheses,
