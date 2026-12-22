@@ -6,6 +6,9 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import dns.message
+import dns.query
+import dns.rrset
 import pytest
 
 from core.llm.types import ToolCall
@@ -306,3 +309,33 @@ def test_linux_host_scoped_reads_and_partial_evidence(monkeypatch: pytest.Monkey
         "derived_memory_available_percent": 25,
     }
     assert _run(sources, name, focus="network").details["status"] == "empty"
+
+
+def test_dns_operator_scope_and_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    def reply(
+        q: dns.message.Message, where: str, timeout: float
+    ) -> tuple[dns.message.Message, bool]:
+        assert where == "192.0.2.1" and timeout > 0
+        assert q.question[0].name.to_text() == "app.example."
+        msg = dns.message.make_response(q)
+        msg.answer.append(dns.rrset.from_text("app.example.", 60, "IN", "A", "192.0.2.5"))
+        # Rebuild the DNS section index as the real transport does.
+        return dns.message.from_wire(msg.to_wire()), False
+
+    monkeypatch.setattr(dns.query, "udp_with_fallback", reply)
+    monkeypatch.setenv("DNS_HOSTNAME", "app.example")
+    monkeypatch.setenv("DNS_RESOLVERS", "192.0.2.1")
+    monkeypatch.setenv("DNS_RECORD_TYPE", "A")
+    monkeypatch.setenv("DNS_EXPECTED", "192.0.2.6")
+    sources = classify_integrations([r for r in load_env_integrations() if r["service"] == "dns"])
+    tool = next(
+        t for t in diagnostic_tools(sources, datetime.now(UTC), 30) if t.name == "dns_lookup"
+    )
+    for key in ("endpoint", "hostname", "resolvers", "record_type", "expected"):
+        assert tool.validate_public_input({key: "override"})
+    result = _run(sources, tool.name)
+    data = json.loads(json.loads(result.content)["observations"])
+    assert data["comparison"] == "unknown" and data["hostname"] == "app.example."
+    assert data["checks"][0]["matches_expected"] is False
+    assert "192.0.2.1" not in result.content
+    assert "dns" not in _resolve({"dns": {"hostname": "*.example", "resolvers": "192.0.2.1"}})

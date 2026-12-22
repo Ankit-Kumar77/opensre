@@ -91,6 +91,7 @@ INTEGRATION_TOOL_PACKAGES: tuple[str, ...] = (
     "integrations.vercel.tools",
     "integrations.victoriametrics.tools",
     "integrations.yugabytedb.tools",
+    "integrations.dns.tools",
     "integrations.linux_host.tools",
     "integrations.aerospike.tools",
     "integrations.loki.tools",

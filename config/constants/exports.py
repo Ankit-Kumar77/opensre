@@ -7,6 +7,10 @@ from config.package_exports import bind_package_exports
 # Re-exported name -> leaf module. Importing this package must not load
 # those modules; ``__getattr__`` loads one leaf the first time a name is used.
 EXPORTS: dict[str, str] = {
+    "DNS_HOSTNAME_ENV": "dns",
+    "DNS_RESOLVERS_ENV": "dns",
+    "DNS_RECORD_TYPE_ENV": "dns",
+    "DNS_EXPECTED_ENV": "dns",
     "LOKI_URL_ENV": "loki",
     "LOKI_LABELS_ENV": "loki",
     "LOKI_TENANT_ID_ENV": "loki",

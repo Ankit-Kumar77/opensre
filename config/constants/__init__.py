@@ -174,6 +174,10 @@ if TYPE_CHECKING:
     from config.constants.datadog import (
         DATADOG_SITE_ENV as DATADOG_SITE_ENV,
     )
+    from config.constants.dns import DNS_EXPECTED_ENV as DNS_EXPECTED_ENV
+    from config.constants.dns import DNS_HOSTNAME_ENV as DNS_HOSTNAME_ENV
+    from config.constants.dns import DNS_RECORD_TYPE_ENV as DNS_RECORD_TYPE_ENV
+    from config.constants.dns import DNS_RESOLVERS_ENV as DNS_RESOLVERS_ENV
     from config.constants.environment import (
         DEPLOYMENT_ENV_ENV as DEPLOYMENT_ENV_ENV,
     )

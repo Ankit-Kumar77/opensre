@@ -300,6 +300,8 @@ from integrations.dagster import build_dagster_config
 from integrations.dagster import classify as _classify_dagster
 from integrations.datadog import classify as _classify_datadog
 from integrations.discord import classify as _classify_discord
+from integrations.dns.catalog import classify as _classify_dns
+from integrations.dns.catalog import from_environment as _dns_env
 from integrations.effective_models import EffectiveIntegrations
 from integrations.github.mcp import build_github_mcp_config
 from integrations.github.mcp import classify as _classify_github
@@ -545,6 +547,7 @@ _CLASSIFIERS: dict[str, _ClassifyFn] = {
     "kubernetes": _classify_kubernetes,
     "argocd": _classify_argocd,
     "helm": _classify_helm,
+    "dns": _classify_dns,
     "loki": _classify_loki,
     **{service: partial(classify_endpoint, service) for service in METRICS_ENDPOINTS},
     "victoria_logs": _classify_victoria_logs,
@@ -1971,6 +1974,8 @@ def load_env_integrations() -> list[dict[str, Any]]:
         except Exception as exc:
             _report_env_loader_failure(exc, integration="kubernetes")
 
+    if dns_settings := _dns_env():
+        integrations.append(_active_env_record("dns", dns_settings))
     if loki_settings := _loki_env():
         integrations.append(_active_env_record("loki", loki_settings))
 

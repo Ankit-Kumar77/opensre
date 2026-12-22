@@ -739,6 +739,12 @@ def _setup_loki() -> None:
     _run_spec_setup(LOKI_SETUP)
 
 
+def _setup_dns() -> None:
+    from integrations.dns.setup import DNS_SETUP
+
+    _run_spec_setup(DNS_SETUP)
+
+
 def _setup_linux_host() -> None:
     from integrations.linux_host.setup import LINUX_HOST_SETUP
 
@@ -822,6 +828,7 @@ _HANDLERS: dict[str, Any] = {
     "victoriametrics": _setup_victoriametrics,
     "yugabytedb": _setup_yugabytedb,
     "loki": _setup_loki,
+    "dns": _setup_dns,
     "linux_host": _setup_linux_host,
     "aerospike": _setup_aerospike,
     "opentelemetry": _setup_opentelemetry,

@@ -26,6 +26,7 @@ _SETTINGS = {
         ("resolvers", "::1,::1"),
         ("resolvers", "::1,::2,::3,::4"),
         ("record_type", "ANY"),
+        ("expected", "192.0.2.1,192.0.2.1"),
         ("expected", "::1"),
     ],
 )

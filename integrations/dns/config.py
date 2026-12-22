@@ -80,4 +80,6 @@ class DNSConfig:
             )
         except ValueError:
             raise ValueError("Expected values must match the DNS record type.") from None
+        if len(expected) != len(set(expected)):
+            raise ValueError("Use distinct expected answers.")
         return cls(name, servers, kind, expected)
