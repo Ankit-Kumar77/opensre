@@ -329,6 +329,18 @@ class EvidenceLedger:
             edges = self.dependencies.observe(record, payload)
             if edges:
                 message["dependencies"] = edges
+                if peers := self.dependencies.readiness():
+                    message["readiness"] = [
+                        {
+                            "service": group["service"],
+                            "snapshot": group["snapshot"],
+                            "ready_count": len(group["ready"]),
+                            "not_ready_count": len(group["not_ready"]),
+                            "unknown_count": len(group["unknown"]),
+                            "possible_callers": group["possible_callers"][:2],
+                        }
+                        for group in peers[:3]
+                    ]
         if self.limits:
             self.limits.observe(record["source"], state)
         self.records.append(record)

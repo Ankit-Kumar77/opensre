@@ -8,16 +8,23 @@ from typing import Any
 
 from core.domain.correlation.dependency_graph import DependencyGraph
 from surfaces.cli.investigation.kubernetes_dependencies import KubernetesDependencies
+from surfaces.cli.investigation.readiness import comparisons, snapshot
 from surfaces.cli.investigation.service_bindings import bind_observed_services
 from surfaces.cli.investigation.trace_dependencies import trace_edges
 
 
 class DependencyMap:
     def __init__(
-        self, start: datetime, end: datetime, bindings: dict[str, str] | None = None
+        self,
+        start: datetime,
+        end: datetime,
+        bindings: dict[str, str] | None = None,
+        domains: dict[str, str] | None = None,
     ) -> None:
         self.graph = DependencyGraph()
         self.bindings = bindings or {}
+        self.domains = domains
+        self.snapshots: dict[str, dict[str, str]] = {}
         self.kubernetes = KubernetesDependencies(self.graph)
         self.start = start
         self.end = end
@@ -54,9 +61,21 @@ class DependencyMap:
                         )
         else:
             self.kubernetes.observe(source, ref, data)
+            if tool == "kubernetes_list_pods" and record["status"] == "observed":
+                self.snapshots[ref] = snapshot(source, data)
         if self.bindings:
             bind_observed_services(self.graph, self.bindings)
         return self.graph.related(ref)
 
     def report(self, focus: str | None = None) -> dict[str, Any]:
-        return {**self.graph.report(focus), "partial_evidence": self.partial.copy()}
+        result = self.graph.report(focus)
+        result["partial_evidence"] = self.partial.copy()
+        result["readiness"] = self.readiness(result["edges"])
+        return result
+
+    def readiness(self, edges: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+        if not self.snapshots or self.graph.truncated:
+            return []
+        if edges is None:
+            edges = self.graph.report()["edges"]
+        return comparisons(edges, self.snapshots, self.partial, self.domains)

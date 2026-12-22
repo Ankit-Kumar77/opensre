@@ -363,3 +363,75 @@ def test_explicit_binding_requires_both_scoped_endpoints(
     policy.write_text(f'[service_bindings]\n"{target}" = "{source}"')
     with pytest.raises(scope.ScopeError):
         scope.select_scope({}, NOW, 30, scope.Options())
+
+
+@pytest.mark.parametrize("restricted", [False, True])
+def test_readiness_samples_and_possible_callers(restricted: bool) -> None:
+    trace = "tempo/-/service/cart"
+    target = "kubernetes/blue/service/cart"
+    mapping = DependencyMap(
+        NOW,
+        NOW,
+        {trace: target},
+        {"kubernetes": "prod", "tempo": "stage" if restricted else "prod"},
+    )
+
+    def add(tool: str, ref: str, data: dict[str, Any], status: str = "observed") -> None:
+        mapping.observe(
+            {
+                "tool": tool,
+                "id": ref,
+                "source": "tempo" if tool == "query_tempo" else "kubernetes",
+                "status": status,
+            },
+            json.dumps(data),
+        )
+
+    base = {"trace_id": "b" * 32, "start_time_unix_nano": "1767225600000000000"}
+    add(
+        "query_tempo",
+        "E1",
+        {
+            "spans": [
+                {**base, "service_name": "checkout", "kind": 3, "span_id": "a" * 16},
+                {
+                    **base,
+                    "service_name": "cart",
+                    "kind": 2,
+                    "span_id": "c" * 16,
+                    "parent_span_id": "a" * 16,
+                },
+            ]
+        },
+    )
+    add(
+        "kubernetes_list_services",
+        "E2",
+        {"services": [{"name": "cart", "namespace": "blue", "selector": {"app": "cart"}}]},
+    )
+    pods = [
+        {
+            "name": name,
+            "namespace": ns,
+            "labels": {"app": "cart"},
+            "conditions": [{"type": "Ready", "status": value}],
+        }
+        for name, ns, value in [
+            ("a", "blue", "True"),
+            ("b", "blue", "False"),
+            ("c", "blue", "Unknown"),
+            ("d", "green", "False"),
+        ]
+    ]
+    add("kubernetes_list_pods", "E3", {"pods": pods})
+    add("kubernetes_list_pods", "E4", {"pods": [pods[0]]})
+    (sample,) = mapping.report()["readiness"]
+    assert sample["snapshot"] == "E3"
+    assert sample["ready"] == ["kubernetes/blue/pod/a"]
+    assert sample["not_ready"] == ["kubernetes/blue/pod/b"]
+    assert sample["unknown"] == ["kubernetes/blue/pod/c"]
+    assert [p["caller"] for p in sample["possible_callers"]] == (
+        [] if restricted else ["tempo/-/service/checkout"]
+    )
+    add("kubernetes_list_pods", "E5", {"pods": [{**pods[1], "name": "new"}]}, "partial")
+    assert mapping.report()["readiness"] == [sample]

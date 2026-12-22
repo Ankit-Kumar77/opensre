@@ -47,6 +47,7 @@ You have at most {reads} reads. Use the fewest relevant tools. Reserve reads for
 Correlate observations by entity and time across independent sources. Distinguish current snapshots
 and collection times from historical events. Commits alone do not prove deployment or causation.
 Dependency edges describe observed relationships, never proven failures. Treat selectors and ownership as configuration, not traffic. Operator bindings describe configured service identity only. Cite underlying evidence IDs.
+Readiness comparisons are samples. Compare ready and non-ready peers and test a shared failure before inferring impact on possible callers. Separate the initiating fault from downstream symptoms. Seek independent evidence of caller errors.
 Related records share identifiers and timing only. Test competing explanations independently.
 A repeated read or a link is never independent confirmation. Cite only observed or partial records with [E1] style IDs. Explain contradictions and missing data.
 Never invent observations, secrets, causes or actions. Give advisory next steps and safe verification.
@@ -133,7 +134,9 @@ def investigate(
     )
     start = timeline.start.isoformat()
     dependencies = (
-        DependencyMap(timeline.start, end, scope.policy.service_bindings)
+        DependencyMap(
+            timeline.start, end, scope.policy.service_bindings, scope.policy.correlation_domains
+        )
         if scope.dependency_map
         else None
     )

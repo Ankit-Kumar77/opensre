@@ -194,6 +194,12 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
         and (report["evidence"] or report["dependency_map"].get("focus"))
     ):
         render_dependencies(report["dependency_map"])
+        for group in report["dependency_map"].get("readiness", []):
+            click.echo(
+                f"Readiness sample [{group['snapshot']}] / {group['service']} / {len(group['ready'])} ready / {len(group['not_ready'])} not ready / {len(group['unknown'])} unknown"
+            )
+            for path in group["possible_callers"]:
+                click.echo(f"  Check caller impact / {path['caller']} / {', '.join(path['edges'])}")
     if report.get("hypotheses"):
         click.echo("\nHypothesis checks")
     for row in report.get("hypotheses", []):
