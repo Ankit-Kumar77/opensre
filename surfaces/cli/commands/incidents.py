@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import textwrap
+from pathlib import Path
 from typing import Any
 
 import click
@@ -227,6 +228,11 @@ def _watch_event(event: dict[str, Any]) -> None:
     help="Seconds to wait after each run.",
 )
 @click.option(
+    "--token-file",
+    type=click.Path(path_type=Path, dir_okay=False, exists=True, readable=True),
+    help="Read a rotating bearer token on each delivery. Defaults to OPENSRE_ALERT_LISTENER_TOKEN.",
+)
+@click.option(
     "--notify",
     "channels",
     type=click.Choice(["slack", "email"]),
@@ -248,16 +254,19 @@ def watch_command(
     max_reads: int,
     cooldown: int,
     channels: tuple[str, ...],
+    token_file: Path | None,
     check: bool,
 ) -> None:
-    """Investigate matching Alertmanager alerts. Requires --source before watch and OPENSRE_ALERT_LISTENER_TOKEN."""
+    """Investigate matching Alertmanager alerts. Requires --source before watch and a listener bearer token."""
     from config.local_env import bootstrap_opensre_env_once
     from surfaces.cli.investigation.watch import WatchPlan, watch
 
     try:
         bootstrap_opensre_env_once()
         watch(
-            WatchPlan(sources, tools, matches, minutes, max_reads, port, cooldown, channels),
+            WatchPlan(
+                sources, tools, matches, minutes, max_reads, port, cooldown, channels, token_file
+            ),
             check,
             _watch_event,
         )

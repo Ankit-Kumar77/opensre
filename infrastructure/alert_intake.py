@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import logging
@@ -9,6 +10,7 @@ import os
 from collections.abc import Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request
@@ -121,11 +123,20 @@ def build_alert_intake_app() -> FastAPI:
     return app
 
 
-def build_automation_app(
-    match: dict[str, str], enqueue: Callable[[tuple[Episode, ...]], int]
-) -> FastAPI:
-    """Independent token-only endpoint. Acknowledge after durable admission."""
-    token = os.environ.get(ALERT_LISTENER_TOKEN_ENV, "")
+def _authorization(path: Path | None) -> bytes:
+    if path is None:
+        token = os.environ.get(ALERT_LISTENER_TOKEN_ENV, "")
+    else:
+        try:
+            if not path.is_file():
+                raise ValueError("Use a regular file for --token-file.")
+            with path.open("rb") as handle:
+                data = handle.read(4097)
+            if len(data) > 4096:
+                raise ValueError("Use a token file of at most 4096 bytes.")
+            token = data.decode("ascii").removesuffix("\n").removesuffix("\r")
+        except (OSError, UnicodeError) as exc:
+            raise ValueError("Cannot read the ASCII bearer token file.") from exc
     if (
         not token
         or not token.isascii()
@@ -133,15 +144,35 @@ def build_automation_app(
         or any(c.isspace() for c in token)
     ):
         raise ValueError(
-            f"Set {ALERT_LISTENER_TOKEN_ENV} to a nonempty ASCII bearer token without spaces."
+            f"Use a nonempty ASCII bearer token without spaces in --token-file or {ALERT_LISTENER_TOKEN_ENV}."
         )
-    expected = f"Bearer {token}".encode()
+    return f"Bearer {token}".encode()
+
+
+def build_automation_app(
+    match: dict[str, str],
+    enqueue: Callable[[tuple[Episode, ...]], int],
+    *,
+    token_file: Path | None = None,
+) -> FastAPI:
+    """Accept only authenticated deliveries and acknowledge after durable admission."""
+    initial = _authorization(token_file)
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
     app.add_middleware(RequestBodyLimitMiddleware)
     app.get("/healthz")(healthz)
 
     @app.post("/alerts")
     async def receive(request: Request) -> JSONResponse:
+        try:
+            expected = (
+                initial
+                if token_file is None
+                else await asyncio.to_thread(_authorization, token_file)
+            )
+        except ValueError:
+            return JSONResponse(
+                {"error": "credentials unavailable"}, status_code=HTTPStatus.SERVICE_UNAVAILABLE
+            )
         if not hmac.compare_digest(request.headers.get("authorization", "").encode(), expected):
             return JSONResponse({"error": "unauthorized"}, status_code=HTTPStatus.UNAUTHORIZED)
         length = request.headers.get("content-length", "0")
@@ -149,7 +180,13 @@ def build_automation_app(
             return JSONResponse(
                 {"error": "invalid Content-Length"}, status_code=HTTPStatus.BAD_REQUEST
             )
-        body = await request.body()
+        try:
+            async with asyncio.timeout(5):
+                body = await request.body()
+        except TimeoutError:
+            return JSONResponse(
+                {"error": "request timed out"}, status_code=HTTPStatus.REQUEST_TIMEOUT
+            )
         try:
             batch = episodes(body, match)
         except InvalidNotification:
@@ -157,7 +194,7 @@ def build_automation_app(
                 {"error": "invalid Alertmanager delivery"}, status_code=HTTPStatus.BAD_REQUEST
             )
         try:
-            count = enqueue(batch) if batch else 0
+            count = await asyncio.to_thread(enqueue, batch) if batch else 0
         except Exception as exc:
             logger.exception("Alert admission failed")
             capture_exception(exc)

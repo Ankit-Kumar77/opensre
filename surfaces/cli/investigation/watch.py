@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from pathlib import Path
 from time import sleep
 from typing import Any
 
@@ -39,6 +40,7 @@ class WatchPlan:
     port: int
     cooldown: int
     channels: tuple[str, ...] = ()
+    token_file: Path | None = None
 
     def permissions(self) -> None:
         policy = load_policy()
@@ -121,7 +123,7 @@ def watch(plan: WatchPlan, check: bool, emit: Callable[[dict[str, Any]], None]) 
         return queue.enqueue(batch)
 
     try:
-        app = build_automation_app(match, admit)
+        app = build_automation_app(match, admit, token_file=plan.token_file)
     except ValueError as exc:
         raise ScopeError(str(exc)) from exc
     details = {

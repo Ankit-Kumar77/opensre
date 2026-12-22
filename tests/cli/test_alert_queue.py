@@ -63,3 +63,29 @@ def test_version_one_history_survives_first_queue_write(tmp_path: Path) -> None:
     assert store.get(entry.id) == entry
     assert AlertQueue(tmp_path, "local", 600).enqueue((ITEM,)) == 1
     assert store.get(entry.id) == entry
+
+
+def test_version_two_upgrade_keeps_queued_episodes_and_existing_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 100
+    monkeypatch.setattr(alert_queue, "time", lambda: now)
+    queue = AlertQueue(tmp_path, "prod", 600)
+    assert queue.enqueue((ITEM,)) == 1
+    store = Store(tmp_path)
+    entry = store.add(
+        kind="incident",
+        origin="investigation",
+        title="CPU",
+        body="Recovered",
+        sources=("kubernetes",),
+    )
+    with database(tmp_path, write=True) as conn:
+        conn.execute("ALTER TABLE entries DROP COLUMN verdict")
+        conn.execute("ALTER TABLE entries DROP COLUMN reviewed_utc")
+        conn.execute("PRAGMA user_version=2")
+    assert store.quality()["unreviewed"] == 1
+    assert store.review(entry.id, "accurate").verdict == "accurate"
+    now += 6
+    assert queue.claim() == Group(dict(ITEM.dimensions), ITEM.start_utc, 1)
+    assert queue.enqueue((ITEM,)) == 0

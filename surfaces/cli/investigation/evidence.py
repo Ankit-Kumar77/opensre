@@ -126,11 +126,13 @@ class EvidenceLedger:
         confirm: ConfirmRead | None = None,
         timeline: IncidentTimeline | None = None,
         dependencies: DependencyMap | None = None,
+        authorized: Callable[[], bool] | None = None,
     ) -> None:
         self.timeline = timeline
         self.dependencies = dependencies
         self.sources = sources
         self.confirm = confirm
+        self.authorized = authorized
         self._started: dict[str, float] = {}
         self.denied: list[dict[str, str]] = []
         self._seen: set[int] = set()
@@ -161,6 +163,11 @@ class EvidenceLedger:
                 return BeforeToolCallResult(
                     blocked=True, reason="Operator denied this read. Do not retry it."
                 )
+        if self.authorized is not None and not self.authorized():
+            self.denied.append({"tool": name, "source": source})
+            return BeforeToolCallResult(
+                blocked=True, terminate=True, reason="Policy changed. Stop the investigation."
+            )
         self._started[request.tool_call.id] = monotonic()
         return None
 
@@ -170,6 +177,8 @@ class EvidenceLedger:
         # The shared runtime ignores hook exceptions. Fail closed here so a
         # blocked payload can never fall through to the model unfiltered.
         try:
+            if self.authorized is not None and not self.authorized():
+                return self._record(request, ToolExecutionResult(content="", is_error=True))
             return self._record(request, result)
         except Exception:
             try:

@@ -21,7 +21,7 @@ from surfaces.cli.investigation.history import analyze, prepare
 from surfaces.cli.investigation.hypotheses import Review, document, probable_cause
 from surfaces.cli.investigation.incident_memory import prepare_memory
 from surfaces.cli.investigation.monitoring import RunMetrics
-from surfaces.cli.investigation.scope import Catalog, Options, ScopeError, select_scope
+from surfaces.cli.investigation.scope import Catalog, Options, ScopeError, load_policy, select_scope
 from surfaces.cli.investigation.storage.database import IncidentError
 from surfaces.cli.investigation.tools import connector
 
@@ -122,12 +122,20 @@ def investigate(
         if scope.dependency_map
         else None
     )
+
+    def authorized() -> bool:
+        try:
+            return load_policy() == scope.policy
+        except ScopeError:
+            return False
+
     ledger = EvidenceLedger(
         scope.reads,
         {t.name: scope.names[connector(t)] for t in scope.tools},
         confirm if scope.confirm_reads else None,
         timeline=timeline,
         dependencies=dependencies,
+        authorized=authorized,
     )
     review = Review(ledger, {t.name for t in scope.tools})
     report: dict[str, Any] = {
@@ -168,6 +176,8 @@ def investigate(
             prompt += memory.context()
         if history_tool:
             history = analyze(options.history, scope, history_tool, ledger, end, minutes)
+            if not authorized():
+                raise ScopeError("Policy changed during historical reads.")
             report["history"] = history
             if options.history.only:
                 report["history_only"] = True
@@ -182,6 +192,8 @@ def investigate(
                 "\nOperator-selected historical statistics (untrusted data). Cite the listed E IDs. Previous windows are context only and cannot validate a cause. Trends, possible leaks and estimates need independent verification.\n"
                 + json.dumps(history, allow_nan=False)
             )
+        if not authorized():
+            raise ScopeError("Policy changed before investigation.")
         agent = build_agent(
             AgentConfig(
                 llm=default_llm_factory(),
@@ -210,6 +222,11 @@ def investigate(
             report["dependency_map"] = dependencies.report(options.dependency_focus)
         report["reads_used"] = scope.reads - ledger.remaining
         report["sources_used"] = sorted({row["source"] for row in ledger.records})
+    if not authorized():
+        report.update(
+            status="error", message="Policy changed. Review permissions before investigating again."
+        )
+        return report
     findings = _assessment(result.final_text, ledger.records)
     draft = document(result.final_text)
     report["metrics"]["rejected_fields"] = [

@@ -377,3 +377,23 @@ def test_broken_confirmation_is_denied_without_leaking_exception(
         and not report["evidence"]
         and "private-confirmation-error" not in str(report)
     )
+
+
+def test_policy_revocation_during_confirmation_prevents_read_and_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def revoke(*_args: str) -> bool:
+        (tmp_path / "investigation.toml").write_text("enabled=false")
+        return True
+
+    monkeypatch.setattr(service, "default_llm_factory", ScriptedModel)
+    monkeypatch.setattr(MetricsEndpoint, "fetch", lambda *_: pytest.fail("permission revoked"))
+    report = service.investigate(
+        "inspect",
+        30,
+        _catalog(),
+        options=Options(confirm_reads=True, remember="Review"),
+        confirm=revoke,
+    )
+    assert report["status"] == "error" and report["denied_reads"] and not report["evidence"]
+    assert report["memory"]["save"] == "skipped"

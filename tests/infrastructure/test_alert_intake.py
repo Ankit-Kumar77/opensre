@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from http import HTTPStatus
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -97,3 +98,30 @@ def test_automation_admits_only_authenticated_bounded_batches(
         assert client.post("/alerts", json=invalid).status_code == HTTPStatus.BAD_REQUEST
     assert client.post("/alerts", json=payload).json() == {"queued": 1}
     assert len(batches) == 1 and inbox.qsize == 0
+
+
+def test_file_rotation_has_no_stale_or_environment_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = tmp_path / "token"
+    token.write_bytes(b"first\n")
+    monkeypatch.setenv(ALERT_LISTENER_TOKEN_ENV, "fallback")
+    app = build_automation_app({"cluster": "prod"}, len, token_file=token)
+    item = {
+        "labels": {"cluster": "prod", "alertname": "Busy"},
+        "startsAt": "2026-01-01T00:00:00Z",
+        "status": "firing",
+    }
+    with TestClient(app, client=_LOOPBACK) as client:
+
+        def send(secret: str) -> int:
+            return client.post(
+                "/alerts", json={"alerts": [item]}, headers={"Authorization": "Bearer " + secret}
+            ).status_code
+
+        assert send("first") == HTTPStatus.ACCEPTED
+        token.write_bytes(b"second")
+        assert send("first") == HTTPStatus.UNAUTHORIZED
+        assert send("second") == HTTPStatus.ACCEPTED
+        token.write_bytes(b"")
+        assert send("second") == send("fallback") == HTTPStatus.SERVICE_UNAVAILABLE

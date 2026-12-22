@@ -148,7 +148,7 @@ def _baselines(
         return [collect(period, ledger) for period in periods]
     # A worker has one reserved read and no shared timeline, ID allocator or confirmation UI.
     ledger.remaining -= len(periods)
-    workers = [EvidenceLedger(1, ledger.sources) for _ in periods]
+    workers = [EvidenceLedger(1, ledger.sources, authorized=ledger.authorized) for _ in periods]
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="history") as pool:
         futures = [
             pool.submit(copy_context().run, collect, period, worker)
