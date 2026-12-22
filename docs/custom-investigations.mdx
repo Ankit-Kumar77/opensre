@@ -365,6 +365,45 @@ For alert automation, configure the listener token, replace the sample label and
 uv run --frozen opensre incidents --source dns watch --tool dns_lookup --match cluster=east --port 9099 --check
 ```
 
+### NGINX diagnostics
+
+Point `NGINX_URL` at an approved [NGINX Prometheus Exporter](https://github.com/nginx/nginx-prometheus-exporter#exported-metrics) base URL. Omit `/metrics`. The connector expects Prometheus text. A raw [stub_status](https://nginx.org/en/docs/http/ngx_http_stub_status_module.html) page will fail verification. `NGINX_TOKEN` is optional and requires HTTPS. Alternatively, use interactive setup.
+
+```bash
+uv run --frozen opensre integrations setup nginx
+uv run --frozen opensre integrations verify nginx
+uv run --frozen opensre investigate --source nginx --list-sources
+uv run --frozen opensre investigate --source nginx --tool nginx_metrics --confirm-reads "Check scrape health, connection handling and any available upstream limits."
+```
+
+The `nginx_metrics` tool reads one current snapshot. The optional `focus` defaults to an overview. Use `health`, `connections`, `requests`, `upstreams` or `latency` to narrow results. The reader retains up to 512 label groups and returns up to 50 observations. Upstream and zone names may appear in evidence. Backend addresses are omitted. Group numbers link observations only within one read.
+
+- A zero `nginx_up` or `nginxplus_up` means the exporter failed to scrape NGINX. Check exporter access before drawing conclusions about service health.
+- For open-source NGINX, inspect active, reading, writing and waiting connections. The accepted minus handled gap is cumulative. Check changes over time before diagnosing recent connection loss. Active connections alone cannot establish saturation.
+- NGINX Plus can add response counters, upstream failures and response timing. Active connections as a percentage of a peer limit require matching labels and a positive configured limit. Zero means unlimited. Missing samples do not imply zero errors.
+
+#### Optional access logs via Loki
+
+Select a dedicated NGINX access stream using the existing `LOKI_LABELS` configuration. The `nginx` source alone never queries Loki. To include only the numeric log summary alongside metrics, explicitly select both tools.
+
+```bash
+uv run --frozen opensre investigate --source nginx --source loki --tool nginx_metrics --tool loki_nginx_access --minutes 15 --confirm-reads "Compare client errors, upstream attempts and request times with NGINX metrics."
+```
+
+Each line must be a JSON object with `status` and `request_time` in seconds. Optional [upstream fields](https://nginx.org/en/docs/http/ngx_http_upstream_module.html#var_upstream_response_time) capture multiple attempts. For example, this client received a successful response after one failed upstream attempt.
+
+```json
+{"status":200,"request_time":"0.450","upstream_status":"502, 200","upstream_response_time":"0.300, 0.080"}
+```
+
+The summary uses at most the newest 40 lines in the window. Chat defaults to 30 minutes (1 to 1440). Investigations use the operator's window. Keep records short because Loki evidence is limited to 512 characters per message. Redacted or malformed records can reduce coverage. Review skipped lines, incomplete upstream rows and truncation. Sample counts and timings describe only the parsed records. Zero parsed records means insufficient evidence.
+
+For an exporter-only alert check, configure the listener token and replace the example match.
+
+```bash
+uv run --frozen opensre incidents --source nginx watch --tool nginx_metrics --match cluster=east --port 9099 --check
+```
+
 ### Linux host diagnostics
 
 Choose a [Node Exporter](https://prometheus.io/docs/guides/node-exporter/) endpoint for the host you want to investigate. This reads the exporter's current view of the host. It requires no SSH access and cannot run shell commands. Restrict access to the exporter because its full response can contain sensitive host metadata.
@@ -406,6 +445,7 @@ You can also supply the settings through the environment. A saved service takes 
 | --- | --- | --- | --- |
 | `victoriametrics` | `VICTORIAMETRICS_URL` | `VICTORIAMETRICS_TOKEN` | [Range query](https://docs.victoriametrics.com/victoriametrics/url-examples/) at `/api/v1/query_range` |
 | `yugabytedb` | `YUGABYTEDB_URL` | `YUGABYTEDB_TOKEN` | One [YugabyteDB server](https://docs.yugabyte.com/stable/launch-and-manage/monitor-and-alert/metrics/) at `/prometheus-metrics` |
+| `nginx` | `NGINX_URL` | `NGINX_TOKEN` | NGINX Prometheus Exporter at `/metrics` |
 | `linux_host` | `LINUX_HOST_URL` | `LINUX_HOST_TOKEN` | Node Exporter at `/metrics` with supported `node_` samples |
 | `aerospike` | `AEROSPIKE_URL` | `AEROSPIKE_TOKEN` | [Prometheus exporter](https://aerospike.com/docs/database/observe/monitor/configure/exporter/) at `/metrics` with `aerospike_` samples |
 | `opentelemetry` | `OPENTELEMETRY_URL` | `OPENTELEMETRY_TOKEN` | [Collector internal telemetry](https://opentelemetry.io/docs/collector/internal-telemetry/) at `/metrics` with `otelcol_` samples |
@@ -418,6 +458,7 @@ Ask for a focused snapshot to find relevant data in large exporters. The filters
 
 | Source | Supported focus groups |
 | --- | --- |
+| NGINX | `health`, `connections`, `requests`, `upstreams`, `latency` |
 | Linux host | `cpu`, `memory`, `filesystem`, `disk`, `network`, `system` |
 | Aerospike | Cluster, writes (including stop-writes), replication and migration, storage, latency |
 | YugabyteDB | Tablets and leaders, replication and consensus, storage and compaction, query and RPC counters |
