@@ -79,3 +79,27 @@ def test_retry_only_transient_gets(
         with pytest.raises(ValueError):
             endpoint.fetch("/metrics")
     assert calls == [("GET", "https://retry.invalid/metrics")] * (2 if retry else 1)
+
+
+def test_investigation_deadline_bounds_retries_without_tripping_shared_circuit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 100.0
+    monkeypatch.setattr(policy, "monotonic", lambda: now)
+    monkeypatch.setattr(policy, "sleep", lambda _: pytest.fail("retry exceeds budget"))
+    deadlines = []
+
+    def slow(deadline: float) -> bytes:
+        nonlocal now
+        deadlines.append(deadline)
+        now = deadline
+        return b"too late"
+
+    url = "https://short-budget.invalid"
+    for _ in range(4):
+        with policy.metrics_budget(now + 0.5, 1), pytest.raises(ValueError):
+            policy.read_metrics(url, "", slow)
+    assert deadlines == [100.5, 101.0, 101.5, 102.0]
+    with policy.metrics_budget(None, 1):
+        assert policy.read_metrics(url, "", lambda deadline: str(deadline).encode()) == b"103.0"
+    assert policy.read_metrics(url, "", lambda deadline: str(deadline).encode()) == b"114.0"

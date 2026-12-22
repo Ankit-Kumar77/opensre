@@ -16,6 +16,7 @@ from core.agent_harness.runtime import (
 from core.agent_harness.turns.host_cancel import cancel_tool_resources
 from core.domain.correlation.incident_timeline import IncidentTimeline
 from core.tool import ToolExecutionHooks
+from integrations.metrics_resilience import metrics_budget
 from surfaces.cli.investigation.dependencies import DependencyMap
 from surfaces.cli.investigation.evidence import ConfirmRead, EvidenceLedger, clean
 from surfaces.cli.investigation.history import analyze, prepare
@@ -196,7 +197,8 @@ def investigate(
         if memory:
             prompt += memory.context()
         if history_tool:
-            history = analyze(options.history, scope, history_tool, ledger, end, minutes)
+            with metrics_budget(limits.deadline, limits.read_seconds):
+                history = analyze(options.history, scope, history_tool, ledger, end, minutes)
             if not authorized():
                 raise ScopeError("Policy changed during historical reads.")
             report["history"] = history
@@ -234,7 +236,8 @@ def investigate(
                 ),
             )
         )
-        result = agent.run([{"role": "user", "content": prompt}])
+        with metrics_budget(limits.deadline, limits.read_seconds):
+            result = agent.run([{"role": "user", "content": prompt}])
     except Exception as exc:
         report.update(
             status="error",

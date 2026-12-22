@@ -92,6 +92,19 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
     if report["status"] == "preview":
         click.echo("Permitted diagnostic sources (configuration only)")
         click.echo(f"Limits / {report['max_reads']} reads / {report['max_minutes']} minutes")
+        if "max_source_failures" in report:
+            run = report["max_run_seconds"]
+            read = report["max_read_seconds"]
+            click.echo(
+                f"Deadlines / run {str(run) + 's' if run else 'unset'} / read {str(read) + 's' if read else 'unset'}"
+            )
+            click.echo(
+                f"Source circuit / {report['max_source_failures']} consecutive unavailable reads"
+            )
+            click.echo(
+                "Metrics reads / "
+                + ("eligible pairs may overlap" if report["parallel_metrics"] else "sequential")
+            )
         click.echo(_matching(report["correlate_within"]))
         click.echo(
             "Dependency mapping enabled"
@@ -141,6 +154,12 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
         click.echo(
             f"Reads / {metrics['unavailable_reads']} unavailable / {metrics['partial_reads']} partial"
         )
+        for source in metrics.get("open_circuits", []):
+            skipped = metrics["circuit_skips"].get(source, 0)
+            click.echo(f"Source paused / {source} / {skipped} reads blocked")
+        for source, stats in metrics.get("by_source", {}).items():
+            if stats["timed_out"]:
+                click.echo(f"Deadline exceeded / {source} / {stats['timed_out']} reads")
         if metrics.get("rejected_fields"):
             click.echo("Rejected fields / " + ", ".join(metrics["rejected_fields"]))
     for denial in report.get("denied_reads", []):
