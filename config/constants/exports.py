@@ -32,6 +32,7 @@ EXPORTS: dict[str, str] = {
     "ALERTMANAGER_URL_ENV": "alertmanager",
     "ALERTMANAGER_USERNAME_ENV": "alertmanager",
     # aws
+    "AWS_DIAGNOSTICS_ENV": "aws",
     "AWS_ACCESS_KEY_ID_ENV": "aws",
     "AWS_EXTERNAL_ID_ENV": "aws",
     "AWS_REGION_ENV": "aws",

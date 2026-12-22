@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from config.constants.aws import (
         AWS_ACCESS_KEY_ID_ENV as AWS_ACCESS_KEY_ID_ENV,
     )
+    from config.constants.aws import AWS_DIAGNOSTICS_ENV as AWS_DIAGNOSTICS_ENV
     from config.constants.aws import (
         AWS_EXTERNAL_ID_ENV as AWS_EXTERNAL_ID_ENV,
     )
