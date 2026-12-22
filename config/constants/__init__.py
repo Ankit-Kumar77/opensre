@@ -393,6 +393,21 @@ if TYPE_CHECKING:
     from config.constants.llm import (
         OPENSRE_LLM_NATIVE_STRUCTURED_OUTPUT_ENV as OPENSRE_LLM_NATIVE_STRUCTURED_OUTPUT_ENV,
     )
+    from config.constants.loki import (
+        LOKI_LABELS_ENV as LOKI_LABELS_ENV,
+    )
+    from config.constants.loki import (
+        LOKI_TENANT_ID_ENV as LOKI_TENANT_ID_ENV,
+    )
+    from config.constants.loki import (
+        LOKI_TOKEN_ENV as LOKI_TOKEN_ENV,
+    )
+    from config.constants.loki import (
+        LOKI_URL_ENV as LOKI_URL_ENV,
+    )
+    from config.constants.loki import (
+        LOKI_USERNAME_ENV as LOKI_USERNAME_ENV,
+    )
     from config.constants.mariadb import (
         MARIADB_DATABASE_ENV as MARIADB_DATABASE_ENV,
     )

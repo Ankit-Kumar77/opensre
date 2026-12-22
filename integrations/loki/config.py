@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from typing import Any
 
+from config.constants.loki import (
+    LOKI_LABELS_ENV,
+    LOKI_TENANT_ID_ENV,
+    LOKI_TOKEN_ENV,
+    LOKI_URL_ENV,
+    LOKI_USERNAME_ENV,
+)
+from config.llm_credentials import resolve_env_credential
 from integrations.metrics_endpoint import MetricsEndpoint
 
 
@@ -95,3 +104,17 @@ def classify(
         "tenant_id": cfg.tenant_id,
         "integration_id": record_id,
     }, "loki"
+
+
+def from_environment() -> dict[str, Any] | None:
+    url = os.getenv(LOKI_URL_ENV, "").strip()
+    if not url:
+        return None
+    settings = {
+        "base_url": url,
+        "labels": os.getenv(LOKI_LABELS_ENV, ""),
+        "tenant_id": os.getenv(LOKI_TENANT_ID_ENV, "").strip(),
+        "username": os.getenv(LOKI_USERNAME_ENV, "").strip(),
+        "token": resolve_env_credential(LOKI_TOKEN_ENV) or "",
+    }
+    return settings if classify(settings, "")[0] else None

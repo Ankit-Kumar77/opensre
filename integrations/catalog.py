@@ -12,6 +12,7 @@ from config.constants.google_docs import (
 )
 from config.constants.helm import OSRE_HELM_INTEGRATION_ENV
 from config.constants.kafka import KAFKA_BOOTSTRAP_SERVERS_ENV
+from config.constants.loki import LOKI_LABELS_ENV, LOKI_URL_ENV
 from config.constants.new_relic import (
     NEW_RELIC_ACCOUNT_ID_ENV,
     NEW_RELIC_API_KEY_ENV,
@@ -112,6 +113,7 @@ def load_env_integration_services() -> list[str]:
         if configured:
             services.append(service)
 
+    add("loki", _all_env(LOKI_URL_ENV, LOKI_LABELS_ENV))
     add("kafka", _env_is_set(KAFKA_BOOTSTRAP_SERVERS_ENV))
     add(
         "grafana",

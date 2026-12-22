@@ -733,6 +733,12 @@ def _setup_yugabytedb() -> None:
     _run_spec_setup(YUGABYTEDB_SETUP)
 
 
+def _setup_loki() -> None:
+    from integrations.loki.setup import LOKI_SETUP
+
+    _run_spec_setup(LOKI_SETUP)
+
+
 def _setup_aerospike() -> None:
     from integrations.aerospike.setup import AEROSPIKE_SETUP
 
@@ -809,6 +815,7 @@ _HANDLERS: dict[str, Any] = {
     "coralogix": _setup_coralogix,
     "victoriametrics": _setup_victoriametrics,
     "yugabytedb": _setup_yugabytedb,
+    "loki": _setup_loki,
     "aerospike": _setup_aerospike,
     "opentelemetry": _setup_opentelemetry,
     "datadog": _setup_datadog,

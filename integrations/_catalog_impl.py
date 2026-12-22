@@ -318,6 +318,8 @@ from integrations.jira import classify as _classify_jira
 from integrations.kafka import classify as _classify_kafka
 from integrations.kafka import kafka_config_from_env
 from integrations.kubernetes import classify as _classify_kubernetes
+from integrations.loki.config import classify as _classify_loki
+from integrations.loki.config import from_environment as _loki_env
 from integrations.mariadb import build_mariadb_config
 from integrations.mariadb import classify as _classify_mariadb
 from integrations.metrics_endpoint import classify_endpoint
@@ -543,6 +545,7 @@ _CLASSIFIERS: dict[str, _ClassifyFn] = {
     "kubernetes": _classify_kubernetes,
     "argocd": _classify_argocd,
     "helm": _classify_helm,
+    "loki": _classify_loki,
     **{service: partial(classify_endpoint, service) for service in METRICS_ENDPOINTS},
     "victoria_logs": _classify_victoria_logs,
     "bitbucket": _classify_bitbucket,
@@ -1967,6 +1970,9 @@ def load_env_integrations() -> list[dict[str, Any]]:
             )
         except Exception as exc:
             _report_env_loader_failure(exc, integration="kubernetes")
+
+    if loki_settings := _loki_env():
+        integrations.append(_active_env_record("loki", loki_settings))
 
     for service, (url_var, token_var) in METRICS_ENDPOINTS.items():
         if base_url := os.getenv(url_var, "").strip():

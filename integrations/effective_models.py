@@ -84,6 +84,7 @@ class EffectiveIntegrations(StrictConfigModel):
     helm: EffectiveIntegrationEntry | None = None
     victoriametrics: EffectiveIntegrationEntry | None = None
     yugabytedb: EffectiveIntegrationEntry | None = None
+    loki: EffectiveIntegrationEntry | None = None
     aerospike: EffectiveIntegrationEntry | None = None
     opentelemetry: EffectiveIntegrationEntry | None = None
     victoria_logs: EffectiveIntegrationEntry | None = None

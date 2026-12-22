@@ -375,6 +375,13 @@ _BUILTIN_SPECS: tuple[IntegrationSpec, ...] = (
         verify_order=104,
     ),
     IntegrationSpec(
+        service="loki",
+        has_verifier=True,
+        direct_effective=True,
+        setup_order=60,
+        verify_order=105,
+    ),
+    IntegrationSpec(
         service="victoria_logs",
         aliases=("victorialogs",),
         has_verifier=True,
