@@ -92,6 +92,7 @@ INTEGRATION_TOOL_PACKAGES: tuple[str, ...] = (
     "integrations.victoriametrics.tools",
     "integrations.yugabytedb.tools",
     "integrations.aerospike.tools",
+    "integrations.loki.tools",
     "integrations.opentelemetry.tools",
     "integrations.victoria_logs.tools",
     "integrations.x_mcp.tools",
