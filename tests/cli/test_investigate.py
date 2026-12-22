@@ -187,7 +187,8 @@ def test_reject_ambiguous_reports_and_redact_before_citation_validation() -> Non
         {
             "logs": [
                 {
-                    "message": '{"client_secret": "private value"} https://name:pass@internal.invalid/path'
+                    "Bearer private-key": "value",
+                    "message": '{"client_secret": "private value"} https://name:pass@internal.invalid/path',
                 }
             ]
         }

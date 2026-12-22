@@ -91,7 +91,7 @@ def _observations(
 
 def _filter_values(value: Any) -> Any:
     if isinstance(value, dict):
-        return {k: _filter_values(v) for k, v in value.items()}
+        return {clean(k): _filter_values(v) for k, v in value.items() if isinstance(k, str)}
     if isinstance(value, list):
         return [_filter_values(row) for row in value]
     return clean(value) if isinstance(value, str) else value
@@ -155,7 +155,9 @@ class EvidenceLedger:
         source = self.sources[name] if self.sources is not None else request.source
         if self.confirm is not None:
             try:
-                approved = self.confirm(source, name, clean(arguments))
+                approved = self.confirm(
+                    source, name, json.dumps(_filter_values(request.arguments), sort_keys=True)
+                )
             except Exception:
                 approved = False
             if approved is not True:

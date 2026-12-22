@@ -143,6 +143,7 @@ def test_actual_read_after_prediction_required(
     else:
         assert report["assessment"]["probable_cause"] == "Insufficient cited evidence."
         assert report["assessment"]["remediation"] == "Insufficient cited evidence."
+        assert "remediation" in report["metrics"]["rejected_fields"]
 
 
 def test_policy_caps_apply_before_provider_and_no_fallback(

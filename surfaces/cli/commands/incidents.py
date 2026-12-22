@@ -179,8 +179,33 @@ def _watch_event(event: dict[str, Any]) -> None:
         click.echo(f"http://127.0.0.1:{event['port']}/alerts")
         click.echo("Press Ctrl+C to stop.")
     for key, value in event.items():
-        if key != "status" and value is not None:
-            click.echo(textwrap.fill(f"{key} = {json.dumps(value)}", width=width))
+        if key == "status" or value is None:
+            continue
+        if key == "metrics":
+            click.echo(
+                textwrap.fill(
+                    f"Run / {value['duration_ms']} ms / {value['model_requests']} model requests",
+                    width=width,
+                )
+            )
+            if value.get("rejected_fields"):
+                click.echo(
+                    textwrap.fill(
+                        "Rejected fields / " + ", ".join(value["rejected_fields"]), width=width
+                    )
+                )
+        elif key == "evidence":
+            for row in value:
+                click.echo(
+                    textwrap.fill(
+                        f"[{row['id']}] {row['source']} / {row['tool']} / {row['status']} / {row['duration_ms']} ms",
+                        width=width,
+                        subsequent_indent="  ",
+                    )
+                )
+        else:
+            display = value if isinstance(value, str) else json.dumps(value)
+            click.echo(textwrap.fill(f"{key} = {display}", width=width))
 
 
 @incidents_command.command("watch")
@@ -284,11 +309,12 @@ def watch_command(
     "--verdict",
     required=True,
     type=click.Choice(["accurate", "incorrect", "unsupported"]),
-    help="Rate the saved report once after independent review.",
+    metavar="RATING",
+    help="Use accurate, incorrect or unsupported.",
 )
 @click.pass_obj
 def review(sources: tuple[str, ...], entry_id: str, verdict: str) -> None:
-    """Record a report verdict separately from confirming a root cause."""
+    """Rate a saved report once after independent review."""
     _render(_store(sources).review(entry_id, verdict))
 
 

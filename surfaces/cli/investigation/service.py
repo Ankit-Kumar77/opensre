@@ -247,7 +247,8 @@ def investigate(
     if cause:
         findings["probable_cause"] = cause
     else:
-        findings.pop("remediation", None)
+        if findings.pop("remediation", None):
+            report["metrics"]["rejected_fields"].append("remediation")
         report["message"] = (
             "No single cause passed the evidence checks. Treat this as an observation report."
         )
