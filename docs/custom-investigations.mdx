@@ -59,7 +59,42 @@ uv run --frozen opensre investigate --source kubernetes --recall ENTRY_ID --conf
 
 - Use up to three distinct `--recall` IDs. Each uses one read. Reserve at least one additional read for current evidence plus any historical comparisons. `--confirm-reads` prompts separately for every recall. Denying one stops the investigation before sending notes. Neither recall nor saving is available with `--list-sources` or `--history-only`. The existing `--memory` flag analyzes a memory usage gauge.
 - Local access respects `allowed_sources`, `allowed_tools`, `require_source` and `enabled` in `investigation.toml`. A record spanning multiple sources requires access to all of them. Recall also checks the current run's selected sources and tools. To keep local history but prohibit model recall, set `memory_recall = false`. Set `incident_memory = false` to disable both local commands and investigation memory. Both switches default to true and belong at the top level before any TOML table. Preview effective settings with `investigate --list-sources`.
-- Entries remain until explicitly removed. `incidents forget ENTRY_ID --yes` removes only that local entry. It cannot erase separate reports, later summaries, backups or information already sent to a model. To correct a confirmed record, review the replacement first and remove the stale record by its exact ID.
+- Entries remain until explicitly removed through forget or scoped pruning. `incidents forget ENTRY_ID --yes` removes only that local entry. It cannot erase separate reports, later summaries, backups or information already sent to a model. To correct a confirmed record, review the replacement first and remove the stale record by its exact ID.
+
+## Production controls and report quality
+
+### Read the run metrics
+
+Use `uv run --frozen opensre --json investigate ...` or run the watcher with the global `--json` option. Keep this output in an access-controlled location. It can include internal source names, incident details and infrastructure identifiers. Set retention separately for any log collector.
+
+- `metrics.duration_ms` measures processing through evidence collection and the agent loop. `model_requests` and `model_responses` count calls at the agent boundary. `model_response_ms` sums completed response times. Provider-internal retries are outside those counters. `usage` reports token counts only when available for every response. A null counter means unknown. The current agent response can expose cache counters while omitting input and output tokens. Use provider-side accounting for billing.
+- Inspect `unavailable_reads`, `partial_reads` and individual evidence statuses alongside latency. An empty result differs from a failed read. Each evidence ID is local to its report. Watcher events include source, tool, collection time, duration and result status. Saved summaries retain this provenance without storing raw tool payloads or queries. Inconclusive runs are visible in the event stream and have no saved report.
+- `rejected_fields` identifies proposed fields that failed validation, including a cause supplied directly by the model. `supported_hypotheses` counts candidates that passed the evidence checks. Neither valid references nor agreement between tools establish factual correctness. Review the underlying service before acting.
+- The agent treats diagnostic text as untrusted. Filtering removes common credential patterns, neutralizes embedded evidence IDs in observations and rejects duplicate JSON fields. Filters cannot reliably recognize every secret or misleading statement. Keep secrets out of data returned by connectors. Apply least privilege at each backend, including namespace or index restrictions.
+
+### Rate and retain reports
+
+Review saved reports against an independent incident record or postmortem. Use the exact ID from `incidents search`. Add any required `--source` selectors before the subcommand.
+
+```bash
+uv run --frozen opensre incidents show ENTRY_ID
+uv run --frozen opensre incidents review ENTRY_ID --verdict incorrect
+uv run --frozen opensre --json incidents quality
+uv run --frozen opensre incidents prune --older-than-days 90
+```
+
+- Choose `accurate` for findings verified independently, `incorrect` for a disproved conclusion or `unsupported` for a conclusion without adequate evidence. A verdict is recorded once per generated report. Reviewing a report does not confirm its cause. `confirm` records the independently verified cause and optional fix. Reports marked incorrect or unsupported cannot be recalled into model context. Review any earlier copies separately.
+- `quality` counts accessible saved reports by verdict and lists unreviewed reports separately. For a reviewed error fraction, divide incorrect reports by the sum of accurate, incorrect and unsupported reports. Track unsupported results separately. No reviews means the error fraction is unknown. Reviewing only failures biases this measure.
+- `prune` previews the number of eligible reports. Choose 1 through 3650 days. Adding `--yes` permanently removes eligible reports within the current source and tool scope. Only generated reports older than the cutoff without a verdict or confirmed cause are eligible. Manual notes, reviewed reports and confirmed outcomes remain. There is no automatic deletion schedule.
+- Back up the private incident database while no writer is running before upgrading. The first write upgrades earlier history and pending alerts to schema version 3. Older checkouts may reject the updated database. Test recovery on a separate copy.
+
+### Control load and permissions
+
+Add `parallel_history = true` at the top of `investigation.toml` to allow concurrent comparisons. The default is false. Only an explicit VictoriaMetrics request for both `--compare day` and `--compare week` can run two comparison reads together. Current data must pass validation first. Each comparison reserves a read. The output follows your requested order even if one fails. Interactive confirmation always keeps these reads sequential. The model's diagnostic reads remain sequential.
+
+The investigation checks the policy again at diagnostic boundaries. A changed or unreadable policy can stop further reads and report saving. It cannot recall data already sent or interrupt a request in flight. Protect the file from edits and replace it atomically. To revoke all investigation access, set `enabled = false`. Removing the file restores defaults for new runs.
+
+To rotate connector credentials, stop the watcher, update the approved integration or secret source, verify access with `integrations verify SERVICE`, inspect `investigate --list-sources`, then restart with the same explicit selections and retire the old credential. Environment settings are process-local. Verify any configured notification destinations separately.
 
 ## Automatic investigations from Alertmanager
 
@@ -68,7 +103,7 @@ The watcher runs only while you run `incidents watch`. It listens on IPv4 loopba
 ### Choose what can run
 
 1. Use a dedicated OpenSRE home and read-only connector credentials. Run `uv run --frozen opensre investigate --list-sources` to find exact source selectors and diagnostic tool names. Match the connector's permissions to the infrastructure that produces the alerts. A label filter controls admission only. It cannot restrict what a credential can read.
-2. Provision a long random ASCII bearer token without whitespace through your secret manager. Supply it to the watcher in `OPENSRE_ALERT_LISTENER_TOKEN` and to the sender as a protected credentials file. Anyone with that token and loopback access can initiate model and diagnostic work. Keep it out of command history, URLs and source control.
+2. Provision a long random ASCII bearer token without whitespace through your secret manager. Supply it to the watcher in `OPENSRE_ALERT_LISTENER_TOKEN` or with `--token-file PATH`. Provide the same token to the sender in a protected credentials file. Anyone with that token and loopback access can initiate model and diagnostic work. Keep it out of command history, URLs and source control.
 3. Validate the plan below, replacing the sample cluster, tools, source and port with your own. `--check` validates local selections and the presence of required settings. It does not bind a port, contact a diagnostic endpoint, test the model, send a message or verify database writability.
 
 ```bash
@@ -79,7 +114,11 @@ Remove `--check` to start the watcher. Press Ctrl+C to stop. Use `uv run --froze
 
 - Supply at least one `--source` **before** `watch` and at least one `--tool` and `--match KEY=VALUE` after it. Repeat them to select multiple tools and sources or require all matches. Use one instance per connector. `--port` is required (1024 through 65535).
 - `--minutes` defaults to 30 (1 through 1440). The window ends at investigation time. `--max-reads` defaults to 4 (1 through 16). `--cooldown` defaults to 30 seconds between a completed run and the next group (5 through 300). These limits apply per watcher. Model and connector requests can incur charges.
-- `investigation.toml` continues to restrict tools, sources, read budgets and time windows. Disabled investigations or incident memory and required interactive confirmation block the watcher. Changes apply to subsequent runs. Stop the watcher before rotating destinations, tokens or integrations. Use a tool-capable API or Ollama model. External CLI agents cannot run unattended investigations.
+- `investigation.toml` continues to restrict tools, sources, read budgets and time windows. Disabled investigations or incident memory and required interactive confirmation block the watcher. Changes apply to subsequent runs. Restart the watcher after changing environment credentials, integrations or notification destinations. Use a tool-capable API or Ollama model. External CLI agents cannot run unattended investigations.
+
+### Rotate the watcher token
+
+For rotation without restarting, add `--token-file PATH` to `watch`. Use a protected regular file containing only the ASCII token with an optional final newline (4096 bytes maximum). Restrict write access to trusted administrators. This file takes precedence over the environment variable and is read on every delivery. Replace the file atomically and coordinate the change with the sender. There is no grace period for the previous token. An empty, invalid or inaccessible file returns 503 until repaired. An in-flight delivery already authenticated may still complete.
 
 ### Deliver alerts
 
@@ -107,11 +146,11 @@ Each matching alert needs a `firing` or `resolved` status, a timezone-qualified 
 
 ### Review outcomes and retries
 
-A successful HTTP response (202) counts newly queued firing episodes. Zero can mean filtered, resolved or already seen. Invalid or truncated batches are rejected (400), invalid credentials return 401, oversized bodies return 413 and unavailable storage or capacity returns 503. Admission does not guarantee a report.
+A successful HTTP response (202) counts newly queued firing episodes. Zero can mean filtered, resolved or already seen. Invalid or truncated batches are rejected (400), invalid credentials return 401, bodies taking over five seconds to read return 408, oversized bodies return 413 and unavailable storage or capacity returns 503. Admission does not guarantee a report.
 
 - The watcher combines matching episodes for at least five seconds. A resolution cancels pending work for the same label set and start time. It cannot interrupt an active investigation. A new onset or changed label set is a new episode.
 - The local incident database holds up to 256 pending episodes and 8192 total queue records across watchers. Pending records contain group labels and onset. They resume under the same sources, tools, matches, port, read budget, lookback and notification choices. They expire after ten minutes or the lookback, whichever is shorter. Allow for cooldown and slow reads when sizing the workload.
-- Dispatch clears the queued labels and onset. Hashed receipts suppress retries for 24 hours from admission, including after an interrupted or failed investigation. Expired records are cleaned during queue activity. An idle or stopped watcher can leave data on disk. Duplicate suppression is local to this database and selection. An earlier checkout that only reads version 1 incident history cannot read the upgraded database.
+- Dispatch clears the queued labels and onset. Hashed receipts suppress retries for 24 hours from admission, including after an interrupted or failed investigation. Expired records are cleaned during queue activity. An idle or stopped watcher can leave data on disk. Duplicate suppression is local to this database and selection. Older checkouts limited to versions 1 or 2 cannot read the upgraded database.
 - Watch for `reported` with `save` set to `saved` and an `incident_id`. Run `uv run --frozen opensre incidents search "Alertmanager"` and `uv run --frozen opensre incidents show ENTRY_ID` with any required source flags. Review the citations before acting. Inconclusive and failed runs do not create incident notes. For those, expired work or interrupted runs, use `investigate` manually. Keep normal on-call alerting active.
 
 ### Optional notifications
@@ -176,6 +215,7 @@ An operator can place an optional `investigation.toml` in the custom home (`$OPE
 enabled = true
 require_source = true
 confirm_reads = false
+parallel_history = false
 allowed_sources = ["kubernetes", "victoriametrics"]
 allowed_tools = ["kubernetes_list_pods", "kubernetes_get_events", "victoriametrics_query_range"]
 max_reads = 8
@@ -185,7 +225,7 @@ max_correlation_seconds = 120
 
 All settings are optional. Defaults are enabled, no required selection or confirmation, all configured diagnostic sources and reviewed tools, 16 attempts and 1440 minutes maximum. If you set `max_minutes` below 30, supply a compliant `--minutes` explicitly. Empty allowlists authorize nothing. Set `enabled = false` to disable investigations. Invalid files stop the command. Flags can only narrow the file's permissions.
 
-For shared deployments, protect the file and connector settings from edits, pin the process home and environment, and give the process read-only credentials for the intended environment. Anyone who controls the executable or its environment can change local policy. These controls apply only to `investigate`. General chat, `ask`, setup, verification and other commands have separate permissions. Keep the investigation process isolated from unrelated credentials and use a trusted model.
+For shared deployments, protect the file and connector settings from edits, pin the process home and environment, and give the process read-only credentials for the intended environment. Anyone who controls the executable or its environment can change local policy. The investigation policy applies to `investigate`, the watcher and relevant incident memory operations. General chat, `ask`, setup, verification and other commands have separate permissions. Keep the investigation process isolated from unrelated credentials and use a trusted model.
 
 ## Choose data sources
 
@@ -252,7 +292,7 @@ Ask for a focused snapshot to find relevant data in large exporters. The filters
 | YugabyteDB | Tablets and leaders, replication and consensus, storage and compaction, query and RPC counters |
 | OpenTelemetry Collector | Queues, delivery failures, ingestion and resource use |
 
-The four metrics readers reject redirects, compressed responses and responses over 8 MiB. They use direct connections with a five-second per-operation timeout and check elapsed time while reading. If verification fails, check the base path, TLS trust, access policy, response size and metric names.
+The four metrics readers reject redirects, compressed responses and responses over 8 MiB. Each GET uses a direct connection with a five-second per-operation timeout and a shared twelve-second elapsed-time budget across attempts. The reader checks the deadline between operations and while streaming. A blocking operation can finish after the deadline. One logical read can retry once after 200 ms on timeouts, read or protocol failures, and responses 502, 503 or 504 without Retry-After. Authentication rejection, rate limits and redirects are never retried. Three consecutive exhausted transient failures open a process-local circuit for 30 seconds. The next read is a single recovery probe. The circuit is shared across paths for the same base URL and token. A new credential starts with separate state. Other integrations retain their own transport limits. If verification fails, check the base path, TLS trust, access policy, response size and metric names.
 
 ## How the agent checks possible causes
 
