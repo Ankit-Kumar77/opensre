@@ -12,6 +12,12 @@ from infrastructure.process.runtime_flags import is_json_output
 @click.command(name="investigate")
 @click.argument("incident", required=False)
 @click.option(
+    "--interactive",
+    "-i",
+    is_flag=True,
+    help="Ask follow-up questions in a scoped terminal session. Initial incident optional. Off by default.",
+)
+@click.option(
     "--remember",
     metavar="TITLE",
     help="Save a cited summary locally under this title (1 to 160 characters). Off by default.",
@@ -118,6 +124,7 @@ from infrastructure.process.runtime_flags import is_json_output
 )
 def investigate_command(
     incident: str | None,
+    interactive: bool,
     remember: str | None,
     recall: tuple[str, ...],
     minutes: int,
@@ -145,49 +152,66 @@ def investigate_command(
     from surfaces.cli.investigation.scope import HistoryOptions, Options, ScopeError
     from surfaces.cli.investigation.service import investigate
 
+    if interactive and (is_json_output() or list_sources or history_only):
+        raise click.UsageError(
+            "Use --interactive without --json, --list-sources or --history-only."
+        )
+    if interactive and not (
+        click.get_text_stream("stdin").isatty() and click.get_text_stream("stdout").isatty()
+    ):
+        raise click.UsageError("--interactive requires terminal input and output.")
     if history_query is not None and not history_query.strip():
         raise click.UsageError("Supply a nonempty --history-query.")
     if history_only and (incident is not None or dependency_focus is not None or list_sources):
         raise click.UsageError(
             "Omit the incident, --dependency-focus and --list-sources with --history-only."
         )
-    if not list_sources and not history_only and not (incident or "").strip():
+    if not interactive and not list_sources and not history_only and not (incident or "").strip():
         raise click.UsageError("Provide a nonempty incident description or use --list-sources.")
     if list_sources and incident is not None:
         raise click.UsageError("Omit the incident when previewing sources.")
     try:
         bootstrap_opensre_env_once()
+        options = Options(
+            sources=sources,
+            remember=remember,
+            recall=recall,
+            history=HistoryOptions(
+                query=history_query or "",
+                compare=compare,
+                memory=memory,
+                capacity_limit=capacity_limit,
+                change_at=change_at,
+                slo_target=slo_target,
+                only=history_only,
+            ),
+            exclude=excluded,
+            max_reads=max_reads,
+            correlate_within=correlate_within,
+            no_dependency_map=no_dependency_map,
+            dependency_focus=dependency_focus,
+            preview=list_sources,
+            tools=tools,
+            confirm_reads=confirm_reads,
+        )
+        confirm = (
+            confirm_read
+            if not is_json_output()
+            and click.get_text_stream("stdin").isatty()
+            and click.get_text_stream("stderr").isatty()
+            else None
+        )
+        if interactive:
+            from surfaces.cli.investigation.interactive import run_session
+
+            run_session(incident or "", minutes, resolve_integrations, options, confirm)
+            return
         report = investigate(
             (incident or "").strip(),
             minutes,
             resolve_integrations,
-            options=Options(
-                sources=sources,
-                remember=remember,
-                recall=recall,
-                history=HistoryOptions(
-                    query=history_query or "",
-                    compare=compare,
-                    memory=memory,
-                    capacity_limit=capacity_limit,
-                    change_at=change_at,
-                    slo_target=slo_target,
-                    only=history_only,
-                ),
-                exclude=excluded,
-                max_reads=max_reads,
-                correlate_within=correlate_within,
-                no_dependency_map=no_dependency_map,
-                dependency_focus=dependency_focus,
-                preview=list_sources,
-                tools=tools,
-                confirm_reads=confirm_reads,
-            ),
-            confirm=confirm_read
-            if not is_json_output()
-            and click.get_text_stream("stdin").isatty()
-            and click.get_text_stream("stderr").isatty()
-            else None,
+            options=options,
+            confirm=confirm,
         )
     except ScopeError as exc:
         report = {"status": "invalid_scope", "message": str(exc), "assessment": {}, "evidence": []}
