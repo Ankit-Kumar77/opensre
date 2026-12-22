@@ -51,6 +51,7 @@ class Policy(BaseModel):
         default_factory=lambda: list[Literal["day", "week"]](("day", "week"))
     )
     service_bindings: dict[str, str] = Field(default_factory=dict, max_length=32)
+    correlation_domains: dict[str, str] | None = Field(default=None, max_length=128)
     require_source: bool = False
     confirm_reads: bool = False
     allowed_sources: list[str] | None = None
@@ -91,6 +92,11 @@ def load_policy() -> Policy:
         ) from exc
     if policy.allowed_tools is not None and set(policy.allowed_tools) - DIAGNOSTICS.keys():
         raise ScopeError("Unknown diagnostic tool in investigation.toml.")
+    for source, domain in (policy.correlation_domains or {}).items():
+        if _selector(source) != source or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", domain):
+            raise ScopeError(
+                "Invalid correlation_domains. Use exact source selectors and lowercase domain names."
+            )
     for trace, target in policy.service_bindings.items():
         if not valid_binding(trace, target, _selector):
             raise ScopeError(

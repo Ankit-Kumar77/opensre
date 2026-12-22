@@ -75,3 +75,22 @@ def test_window_and_sampling_are_explicit() -> None:
     assert len(disabled.report()["events"]) == 2
     with pytest.raises(ValueError):
         IncidentTimeline(timeline.end, NOW)
+
+
+def test_domains_are_exact_and_missing_entries_are_isolated() -> None:
+    signal = Signal(NOW, "log", service="api", trace_id="abc", environment="prod")
+    stage = Signal(NOW, "trace", trace_id="abc", environment="staging")
+    mapping = {"loki:west": "prod", "tempo": "prod", "aws": "test"}
+    timeline = IncidentTimeline(NOW, NOW, domains=mapping)
+    mapping["aws"] = "prod"
+    timeline.add("E1", "loki:west", [signal])
+    assert not timeline.add("E2", "loki:east", [signal])
+    assert not timeline.add("E3", "aws", [signal])
+    assert not timeline.add("E4", "tempo", [stage])
+    assert not timeline.add("E5", "grafana", [signal])
+    links = timeline.add("E6", "tempo", [signal])
+    assert [item["evidence"] for item in links] == [["E1", "E6"]]
+    assert len(timeline.report()["events"]) == 6
+    isolated = IncidentTimeline(NOW, NOW, domains={})
+    isolated.add("E1", "logs", [signal])
+    assert not isolated.add("E2", "traces", [signal])

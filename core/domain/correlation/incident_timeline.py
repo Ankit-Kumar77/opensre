@@ -55,6 +55,7 @@ class Signal:
     service: str = ""
     trace_id: str = ""
     revision: str = ""
+    environment: str = ""
 
     def identifiers(self) -> Iterable[tuple[str, str]]:
         if self.trace_id:
@@ -70,6 +71,7 @@ class Signal:
         return all(
             not a or not b or a == b
             for a, b in (
+                (self.environment, other.environment),
                 (self.cluster, other.cluster),
                 (self.namespace, other.namespace),
                 (self.trace_id, other.trace_id),
@@ -93,7 +95,16 @@ class Event:
             "at_utc": self.signal.at.isoformat(),
             "kind": self.signal.kind,
         }
-        for name in ("detail", "cluster", "namespace", "pod", "service", "trace_id", "revision"):
+        for name in (
+            "detail",
+            "cluster",
+            "namespace",
+            "pod",
+            "service",
+            "trace_id",
+            "revision",
+            "environment",
+        ):
             value = getattr(self.signal, name)
             if value:
                 fields[name] = value
@@ -103,7 +114,14 @@ class Event:
 class IncidentTimeline:
     """Index events within the requested window, retaining both ends of dense series."""
 
-    def __init__(self, start: datetime, end: datetime, within_seconds: int = 300) -> None:
+    def __init__(
+        self,
+        start: datetime,
+        end: datetime,
+        within_seconds: int = 300,
+        *,
+        domains: dict[str, str] | None = None,
+    ) -> None:
         if start.tzinfo is None or end.tzinfo is None or start > end or within_seconds < 0:
             raise ValueError("Invalid incident window")
         self.start = start
@@ -113,7 +131,9 @@ class IncidentTimeline:
         self.links: list[dict[str, Any]] = []
         self.outside = 0
         self.omitted = 0
-        self._index: dict[tuple[str, str], list[Event]] = defaultdict(list)
+        # None preserves default matching. An explicitly empty mapping isolates every source.
+        self._domains = None if domains is None else domains.copy()
+        self._index: dict[tuple[str, str, str], list[Event]] = defaultdict(list)
 
     def add(self, evidence: str, source: str, signals: Iterable[Signal]) -> list[dict[str, Any]]:
         """Keep the strongest and closest match per earlier evidence record."""
@@ -128,13 +148,14 @@ class IncidentTimeline:
             self.omitted += len(candidates) - 20
             candidates = [candidates[i * (len(candidates) - 1) // 19] for i in range(20)]
         best: dict[str, tuple[int, float, dict[str, Any]]] = {}
+        domain = "" if self._domains is None else self._domains.get(source)
         for signal in candidates:
             event = Event(f"T{len(self.events) + 1}", evidence, source, signal)
             self.events.append(event)
-            if not self.within:
+            if not self.within or domain is None:
                 continue
             for kind, value in signal.identifiers():
-                key = (kind, value)
+                key = (domain, kind, value)
                 group = self._index[key]
                 for other in group:
                     if other.source == source or not signal.compatible(other.signal):
@@ -164,6 +185,7 @@ class IncidentTimeline:
             "events": [e.public() for e in sorted(self.events, key=lambda e: e.signal.at)],
             "links": self.links.copy(),
             "within_seconds": self.within,
+            "domain_restricted": self._domains is not None,
             "outside_window": self.outside,
             "omitted": self.omitted,
         }

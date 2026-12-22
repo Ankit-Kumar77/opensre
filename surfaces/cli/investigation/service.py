@@ -115,7 +115,12 @@ def investigate(
             "require_source": scope.policy.require_source,
             "confirm_reads": scope.confirm_reads,
         }
-    timeline = IncidentTimeline(end - timedelta(minutes=minutes), end, scope.correlate_within)
+    timeline = IncidentTimeline(
+        end - timedelta(minutes=minutes),
+        end,
+        scope.correlate_within,
+        domains=scope.policy.correlation_domains,
+    )
     start = timeline.start.isoformat()
     dependencies = (
         DependencyMap(timeline.start, end, scope.policy.service_bindings)

@@ -48,6 +48,12 @@ def _dimensions(row: Row) -> dict[str, str]:
     labels = _mapping(row.get("labels"))
     k8s = _mapping(row.get("kubernetes"))
     return {
+        "environment": _identifier(
+            row.get("environment"),
+            labels.get("environment"),
+            labels.get("env"),
+            row.get("deployment.environment.name"),
+        ),
         "service": _identifier(
             row.get("service"),
             _mapping(row.get("service")).get("name"),

@@ -81,14 +81,31 @@ def test_dense_evidence_stays_parseable_and_bounded() -> None:
 
 
 @pytest.mark.parametrize(
-    ("allow_alert", "gap", "match"),
-    [(True, 60, True), (False, 60, False), (True, 0, False), (True, 59, False)],
+    ("allow_alert", "gap", "match", "domains"),
+    [
+        (True, 60, True, None),
+        (False, 60, False, None),
+        (True, 0, False, None),
+        (True, 59, False, None),
+        (True, 60, False, "split"),
+        (True, 60, True, "same"),
+    ],
 )
 def test_approved_reads_only_feed_links_to_review(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, allow_alert: bool, gap: int, match: bool
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    allow_alert: bool,
+    gap: int,
+    match: bool,
+    domains: str | None,
 ) -> None:
     monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
     monkeypatch.setattr(service, "agent_llm_is_cli_backed", lambda: False)
+    if domains:
+        (tmp_path / "investigation.toml").write_text(
+            f'[correlation_domains]\nalertmanager="same"\nvictoriametrics="{domains}"\n',
+            encoding="utf8",
+        )
     now = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=5)
     calls = []
 
@@ -169,3 +186,19 @@ def test_approved_reads_only_feed_links_to_review(
         assert len(timeline["links"]) == 1
         link = timeline["links"][0]
         assert link["match"] == "service" and link["gap_seconds"] == 60
+
+
+def test_malformed_domain_policy_and_log_labels(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
+    for value in ('"loki:*"="east"', 'loki=""', 'loki="prod/staging"'):
+        (tmp_path / "investigation.toml").write_text(
+            "[correlation_domains]\n" + value, encoding="utf8"
+        )
+        with pytest.raises(scope.ScopeError):
+            scope.load_policy()
+    event = signals(
+        json.dumps({"logs": [{"timestamp": 1767225600, "labels": {"environment": "prod"}}]})
+    )[0]
+    assert event.environment == "prod"
