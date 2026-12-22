@@ -365,6 +365,47 @@ For alert automation, configure the listener token, replace the sample label and
 uv run --frozen opensre incidents --source dns watch --tool dns_lookup --match cluster=east --port 9099 --check
 ```
 
+### AWS diagnostics
+
+Use the existing AWS integration. Run `uv run --frozen opensre integrations setup aws` to configure a role or key pair if needed. Role mode uses the existing base credential chain and optional external ID. `uv run --frozen opensre integrations verify aws` makes a live identity check. It does not test resource permissions.
+
+Enable the new reads by setting **`OPENSRE_AWS_DIAGNOSTICS`** in the environment of the CLI or watcher. Use a single JSON object. The following example enables only an EKS cluster, a metric alarm and CloudTrail resource history. Replace every example value with the intended scope.
+
+```json
+{"account":"123456789012","region":"us-west-2","service":"checkout","targets":{"eks":"checkout","cloudwatch":"checkout-latency","cloudtrail":"checkout"}}
+```
+
+- Required fields are `account` (12 digits as a string), `region` (must match the selected AWS integration) and `targets` (at least one exact target). Each key selects one resource. Omit keys you do not want the agent to access. No wildcard selectors or credentials belong here.
+- Optional `service` labels alarm transitions and API attempts for cross-source links. Only supply it if both targets concern that service. Use up to 128 characters starting with an ASCII letter, digit or underscore. Dots, colons and hyphens are allowed after the first character.
+- One policy applies per process. Missing, malformed or conflicting settings disable these tools. Restart long-running watchers after changing their environment. Use separate processes for different policies. With named AWS instances, select the exact `aws:instance` from the source listing.
+- Each read checks the selected credentials with [STS GetCallerIdentity](https://docs.aws.amazon.com/boto3/latest/reference/services/sts/client/get_caller_identity.html) before requesting resource data. Role mode also requires permission to assume the configured role. A failed identity check stops the read.
+- This policy controls the seven tools below. Existing general chat tools and AWS setup have separate behavior. Enforce least privilege with AWS IAM and use explicit investigation tool lists. The agent cannot pass arbitrary AWS operations, endpoints, credentials or resource names to these seven tools.
+
+| Target key and value | Tool | AWS read and evidence |
+| --- | --- | --- |
+| `ec2` instance ID | `aws_ec2_status` | `ec2:DescribeInstanceStatus` for state, system and instance checks and up to ten scheduled event codes |
+| `eks` cluster name | `aws_eks_health` | `eks:DescribeCluster` for control-plane status, version and up to ten issue codes. Check pods independently. |
+| `rds` DB instance identifier | `aws_rds_health` | `rds:DescribeDBInstances` for state, engine, pending modification count and replica statuses |
+| `elbv2` target group ARN | `aws_target_health` | `elasticloadbalancing:DescribeTargetHealth` for counts by state and reason. The ARN must match the account and region. |
+| `autoscaling` group name | `aws_scaling_health` | `autoscaling:DescribeAutoScalingGroups` for capacity settings, member health, lifecycle and suspended processes. Capacity units may differ from member counts. |
+| `cloudwatch` metric alarm name | `aws_alarm_state` | [CloudWatch DescribeAlarms](https://docs.aws.amazon.com/boto3/latest/reference/services/cloudwatch/client/describe_alarms.html) for current state and timestamps. Only transitions become timeline events. |
+| `cloudtrail` exact ResourceName | `aws_resource_activity` | [CloudTrail LookupEvents](https://docs.aws.amazon.com/boto3/latest/reference/services/cloudtrail/client/lookup_events.html) for recent management API attempts. Use the resource name as recorded by CloudTrail. |
+
+Start with a configuration-only preview. During an investigation, `--confirm-reads` lets you approve individual reads. The following commands use the example scope.
+
+```bash
+uv run --frozen opensre investigate --source aws --list-sources
+uv run --frozen opensre investigate --source aws --tool aws_eks_health --tool aws_alarm_state --tool aws_resource_activity --minutes 30 --confirm-reads "Check cluster health and compare the alarm transition with nearby API attempts."
+```
+
+CloudTrail uses the investigation window, or 30 minutes in chat. The tool examines only the first page of up to 50 events, skips known read-only calls and checks the resource name and timestamp again. Check coverage and truncation before interpreting an empty result. A resource name can be shared by different services. Check the event origin. An API attempt alone cannot confirm a successful change or establish causality. Raw trail payloads, usernames, alarm reasons and credentials are excluded from the summaries.
+
+For automated checks, configure the alert listener token, change the label filter and validate the policy before starting a watcher. Alert content cannot change the targets.
+
+```bash
+uv run --frozen opensre incidents --source aws watch --tool aws_alarm_state --tool aws_resource_activity --match cluster=east --port 9099 --check
+```
+
 ### Terraform plan diagnostics
 
 Choose a saved plan from the workspace and environment you intend to investigate. The `terraform_plan_summary` tool reads one operator-selected export. It has no model-controlled arguments, runs no Terraform commands and makes no backend or provider requests.
