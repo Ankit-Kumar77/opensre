@@ -299,6 +299,31 @@ The watcher still needs a listener token. The alert match controls admission ind
 - Messages are limited to 512 characters. Common credential patterns suppress the line text. Emails and IP addresses in messages are masked. Treat remaining text and identifiers as potentially sensitive. The configured model can receive log content. Use only approved sources and models.
 - Selected labels, UTC timestamps, severity and structured trace IDs can link observations to other sources. The incident timeline and saved summaries omit raw log rows. A timeout observation alone cannot establish its cause.
 
+### Linux host diagnostics
+
+Choose a [Node Exporter](https://prometheus.io/docs/guides/node-exporter/) endpoint for the host you want to investigate. This reads the exporter's current view of the host. It requires no SSH access and cannot run shell commands. Restrict access to the exporter because its full response can contain sensitive host metadata.
+
+Use interactive setup or supply `LINUX_HOST_URL` (required base URL without `/metrics`) and `LINUX_HOST_TOKEN` (optional bearer token, HTTPS only). Verify reads the endpoint. Listing sources lets you check the scope before starting an investigation.
+
+```bash
+uv run --frozen opensre integrations setup linux_host
+uv run --frozen opensre integrations verify linux_host
+uv run --frozen opensre investigate --source linux_host --list-sources
+uv run --frozen opensre investigate --source linux_host --confirm-reads "Check available memory, blocked tasks and filesystem space. What evidence is missing?"
+```
+
+The `linux_host_metrics` tool accepts only an optional `focus`. The default overview covers all supported groups. A focus narrows the results after the scrape. The agent cannot choose a different URL or supply credentials. For alert-driven reads, configure the listener token and check the policy with your own alert label before enabling it.
+
+```bash
+uv run --frozen opensre incidents --source linux_host watch --tool linux_host_metrics --match cluster=east --port 9099 --check
+```
+
+Interpret the results as a single snapshot, even when you specify an investigation window.
+
+- Available memory, free swap, available filesystem space and free inodes are percentages only when both measurements share every label and the total is positive. A missing value does not mean zero.
+- Load averages do not measure CPU utilization. Use time-series evidence for recent error rates, pressure trends or changes in disk throughput.
+- The reader retains at most 512 label groups and returns up to 50 observations, including calculated values. Try a narrower focus if results are incomplete. Device names, filesystem types and common mount paths can appear in evidence. Group numbers distinguish label sets within one scrape only.
+
 ### Add metrics endpoints
 
 Replace `aerospike` below with the service name you need. Configure the base URL without the endpoint suffix. A path prefix is allowed. Use HTTPS for bearer access. URLs with embedded credentials, query strings or fragments are rejected.
@@ -315,10 +340,11 @@ You can also supply the settings through the environment. A saved service takes 
 | --- | --- | --- | --- |
 | `victoriametrics` | `VICTORIAMETRICS_URL` | `VICTORIAMETRICS_TOKEN` | [Range query](https://docs.victoriametrics.com/victoriametrics/url-examples/) at `/api/v1/query_range` |
 | `yugabytedb` | `YUGABYTEDB_URL` | `YUGABYTEDB_TOKEN` | One [YugabyteDB server](https://docs.yugabyte.com/stable/launch-and-manage/monitor-and-alert/metrics/) at `/prometheus-metrics` |
+| `linux_host` | `LINUX_HOST_URL` | `LINUX_HOST_TOKEN` | Node Exporter at `/metrics` with supported `node_` samples |
 | `aerospike` | `AEROSPIKE_URL` | `AEROSPIKE_TOKEN` | [Prometheus exporter](https://aerospike.com/docs/database/observe/monitor/configure/exporter/) at `/metrics` with `aerospike_` samples |
 | `opentelemetry` | `OPENTELEMETRY_URL` | `OPENTELEMETRY_TOKEN` | [Collector internal telemetry](https://opentelemetry.io/docs/collector/internal-telemetry/) at `/metrics` with `otelcol_` samples |
 
-For VictoriaMetrics clusters, include the tenant's Prometheus query prefix in the base URL. Range results include up to 10 series and 31 points per series. The other three integrations read up to 50 matching current Prometheus text samples. A Collector snapshot describes pipeline health. For application traces, configure a trace backend such as Grafana Tempo through Grafana.
+For VictoriaMetrics clusters, include the tenant's Prometheus query prefix in the base URL. Range results include up to 10 series and 31 points per series. The snapshot readers return up to 50 observations from the current Prometheus text response. A Collector snapshot describes pipeline health. For application traces, configure a trace backend such as Grafana Tempo through Grafana.
 
 For **VictoriaMetrics**, ask for metric names, label names, label values or an instant MetricsQL query. Use a series selector to narrow discovery. Discovery returns up to 50 entries. Label values are restricted to `cluster`, `namespace`, `service`, `pod`, `job`, `instance`, `node` and `container`. Instant queries return up to 10 samples. For a baseline, compare a current expression with the same expression using a MetricsQL `offset`.
 
@@ -326,11 +352,12 @@ Ask for a focused snapshot to find relevant data in large exporters. The filters
 
 | Source | Supported focus groups |
 | --- | --- |
+| Linux host | `cpu`, `memory`, `filesystem`, `disk`, `network`, `system` |
 | Aerospike | Cluster, writes (including stop-writes), replication and migration, storage, latency |
 | YugabyteDB | Tablets and leaders, replication and consensus, storage and compaction, query and RPC counters |
 | OpenTelemetry Collector | Queues, delivery failures, ingestion and resource use |
 
-The four metrics readers reject redirects, compressed responses and responses over 8 MiB. Each GET uses a direct connection with a five-second per-operation timeout and a shared twelve-second elapsed-time budget across attempts. The reader checks the deadline between operations and while streaming. A blocking operation can finish after the deadline. One logical read can retry once after 200 ms on timeouts, read or protocol failures, and responses 502, 503 or 504 without Retry-After. Authentication rejection, rate limits and redirects are never retried. Three consecutive exhausted transient failures open a process-local circuit for 30 seconds. The next read is a single recovery probe. The circuit is shared across paths for the same base URL and token. A new credential starts with separate state. Other integrations retain their own transport limits. If verification fails, check the base path, TLS trust, access policy, response size and metric names.
+These metrics readers reject redirects, compressed responses and responses over 8 MiB. Each GET uses a direct connection with a five-second per-operation timeout and a shared twelve-second elapsed-time budget across attempts. The reader checks the deadline between operations and while streaming. A blocking operation can finish after the deadline. One logical read can retry once after 200 ms on timeouts, read or protocol failures, and responses 502, 503 or 504 without Retry-After. Authentication rejection, rate limits and redirects are never retried. Three consecutive exhausted transient failures open a process-local circuit for 30 seconds. The next read is a single recovery probe. The circuit is shared across paths for the same base URL and token. A new credential starts with separate state. Other integrations retain their own transport limits. If verification fails, check the base path, TLS trust, access policy, response size and metric names.
 
 ## How the agent checks possible causes
 
