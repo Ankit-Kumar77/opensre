@@ -299,6 +299,39 @@ The watcher still needs a listener token. The alert match controls admission ind
 - Messages are limited to 512 characters. Common credential patterns suppress the line text. Emails and IP addresses in messages are masked. Treat remaining text and identifiers as potentially sensitive. The configured model can receive log content. Use only approved sources and models.
 - Selected labels, UTC timestamps, severity and structured trace IDs can link observations to other sources. The incident timeline and saved summaries omit raw log rows. A timeout observation alone cannot establish its cause.
 
+### DNS diagnostics
+
+Use `dns_lookup` to check one exact hostname and one record type against up to three resolvers. The tool takes no arguments. Setup fixes the question and destinations for chat, investigations and alert-driven runs. It sends ordinary DNS queries on port 53, first over UDP and then over TCP if the reply is truncated. Choose only resolvers authorized to receive this name. The queried name and returned records can appear in model evidence.
+
+Use interactive setup or configure these environment variables.
+
+| Variable | Value |
+| --- | --- |
+| `DNS_HOSTNAME` | Required fully qualified ASCII hostname, for example `app.example.`. The trailing dot is optional. Wildcards and single-label names are rejected. |
+| `DNS_RESOLVERS` | Required comma-separated list of one to three distinct resolver IP addresses. Results number them from 1 in this order. No system resolver fallback. |
+| `DNS_RECORD_TYPE` | Optional `A` (default), `AAAA` or `CNAME`. |
+| `DNS_EXPECTED` | Optional exact answer set. Use up to 16 comma-separated distinct addresses of the selected family or one target hostname for CNAME. Leave blank to disable expected-answer checking. |
+
+```bash
+uv run --frozen opensre integrations setup dns
+uv run --frozen opensre integrations verify dns
+uv run --frozen opensre investigate --source dns --list-sources
+uv run --frozen opensre investigate --source dns --confirm-reads "Compare the resolver answers, latency and TTL. Flag missing records and unexpected values."
+```
+
+**Verification checks resolver access.** A negative reply such as `NXDOMAIN` or an unexpected address can pass verification. Check the investigation for the actual record status. An answer with `matches_expected=false` differs from the configured set. A negative reply has no answer set to compare.
+
+- `same` means all resolvers supplied comparable, matching results. Order and TTL differences do not change the comparison. Different results can reflect split DNS, caching or load balancing.
+- `different` means at least two complete results disagree, even if another query failed. `unknown` covers a single resolver or insufficient comparable evidence.
+- Timeouts, refused queries, server errors and incomplete replies produce partial evidence. A response with more than 16 values shows only the first 16 sorted values. The expected-set check uses the full answer.
+- Each resolver is queried in sequence with a two-second timeout per transport. Latency measures one lookup, including any TCP fallback. Use repeated observations to assess trends.
+
+For alert automation, configure the listener token, replace the sample label and check the policy first. Alert labels cannot change the DNS question.
+
+```bash
+uv run --frozen opensre incidents --source dns watch --tool dns_lookup --match cluster=east --port 9099 --check
+```
+
 ### Linux host diagnostics
 
 Choose a [Node Exporter](https://prometheus.io/docs/guides/node-exporter/) endpoint for the host you want to investigate. This reads the exporter's current view of the host. It requires no SSH access and cannot run shell commands. Restrict access to the exporter because its full response can contain sensitive host metadata.
