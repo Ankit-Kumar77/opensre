@@ -1,9 +1,10 @@
 """Exercise real catalog, restricted registry and evidence paths with offline transports."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
 from typing import Any
@@ -14,6 +15,7 @@ import dns.query
 import dns.rrset
 import pytest
 
+from core.domain.correlation.incident_timeline import IncidentTimeline
 from core.llm.types import ToolCall
 from core.tool import ToolExecutionHooks, availability_view
 from core.tool.execution import execute_tool_calls
@@ -22,6 +24,7 @@ from integrations.kubernetes.client import KubernetesClient
 from integrations.loki import LokiClient
 from integrations.metrics_endpoint import MetricsEndpoint
 from surfaces.cli.investigation.evidence import EvidenceLedger
+from surfaces.cli.investigation.signals import signals
 from surfaces.cli.investigation.tools import diagnostic_tools
 
 
@@ -471,3 +474,47 @@ def test_loki_nginx_scope_and_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
     }
     assert data["mean_request_seconds"] == 0.825 and data["max_upstream_seconds"] == 0.3
     assert result.details["status"] == "partial" and "private" not in result.content
+
+
+def test_terraform_plan_scope_and_correlation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "private-plan.json"
+    now = datetime.now(UTC)
+    stamp = now.isoformat()
+    plan = {
+        "format_version": "1.2",
+        "timestamp": stamp,
+        "resource_changes": [
+            {
+                "type": "terraform_data",
+                "address": "private",
+                "change": {"actions": ["delete"], "before": {"password": "private"}},
+            }
+        ],
+    }
+    path.write_text(json.dumps(plan), encoding="utf8")
+    monkeypatch.setenv("TERRAFORM_PLAN_JSON", str(path))
+    monkeypatch.setenv("TERRAFORM_SERVICE", "checkout")
+    sources = classify_integrations(
+        [r for r in load_env_integrations() if r["service"] == "terraform"]
+    )
+    tools = diagnostic_tools(sources, now, 30)
+    assert [t.name for t in tools] == ["terraform_plan_summary"]
+    for key in ("endpoint", "plan_path", "command", "service_name", "workspace"):
+        assert tools[0].validate_public_input({key: "override"})
+    result = _run(sources, tools[0].name)
+    assert "private" not in result.content
+    payload = json.loads(result.content)["observations"]
+    assert json.loads(payload)["terraform_plan"]["destructive_proposals"] == 1
+    observed = signals(payload)
+    assert len(observed) == 1 and observed[0].kind == "terraform_plan"
+    timeline = IncidentTimeline(now - timedelta(minutes=30), now)
+    timeline.add("E1", "terraform", observed)
+    logs = signals(json.dumps({"logs": [{"timestamp": stamp, "service": "checkout"}]}))
+    assert timeline.add("E2", "loki", logs)[0]["match"] == "service"
+    del plan["timestamp"]
+    path.write_text(json.dumps(plan), encoding="utf8")
+    assert not signals(json.loads(_run(sources, tools[0].name).content)["observations"])
+    path.write_text("private", encoding="utf8")
+    assert _run(sources, tools[0].name).details["status"] == "unavailable"

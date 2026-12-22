@@ -13,6 +13,8 @@ EXPORTS: dict[str, str] = {
     "DNS_EXPECTED_ENV": "dns",
     "ENDPOINT_PROBE_URL_ENV": "endpoint_probe",
     "ENDPOINT_PROBE_IP_ENV": "endpoint_probe",
+    "TERRAFORM_PLAN_JSON_ENV": "terraform",
+    "TERRAFORM_SERVICE_ENV": "terraform",
     "LOKI_URL_ENV": "loki",
     "LOKI_LABELS_ENV": "loki",
     "LOKI_TENANT_ID_ENV": "loki",

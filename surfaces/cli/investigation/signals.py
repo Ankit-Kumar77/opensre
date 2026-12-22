@@ -129,6 +129,14 @@ def _observations(data: Row) -> Iterator[tuple[str, object, object, dict[str, st
         for container in _rows(row, "containers"):
             term = _mapping(container.get("previous_termination"))
             yield "container_exit", term.get("finished_at"), term.get("reason"), dims
+    plan = _mapping(data.get("terraform_plan"))
+    if plan.get("planned_at"):
+        yield (
+            "terraform_plan",
+            plan["planned_at"],
+            "proposal",
+            {"service": _identifier(plan.get("service"))},
+        )
     for row in _rows(data, "commits"):
         yield "commit", row.get("committer_date"), "", {"revision": _hex(row.get("sha"), (40, 64))}
     for row in _rows(data, "recent_history"):

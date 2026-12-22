@@ -88,6 +88,7 @@ class EffectiveIntegrations(StrictConfigModel):
     dns: EffectiveIntegrationEntry | None = None
     endpoint_probe: EffectiveIntegrationEntry | None = None
     nginx: EffectiveIntegrationEntry | None = None
+    terraform: EffectiveIntegrationEntry | None = None
     linux_host: EffectiveIntegrationEntry | None = None
     aerospike: EffectiveIntegrationEntry | None = None
     opentelemetry: EffectiveIntegrationEntry | None = None

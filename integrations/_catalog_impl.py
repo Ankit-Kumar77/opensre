@@ -383,6 +383,8 @@ from integrations.tempo import classify as _classify_tempo
 from integrations.tempo import tempo_config_from_env
 from integrations.temporal import classify as _classify_temporal
 from integrations.temporal.client import TemporalConfig
+from integrations.terraform.catalog import classify as _classify_terraform
+from integrations.terraform.catalog import from_environment as _terraform_env
 from integrations.twilio import classify as _classify_twilio
 from integrations.vercel import classify as _classify_vercel
 from integrations.vercel.client import VercelConfig
@@ -551,6 +553,7 @@ _CLASSIFIERS: dict[str, _ClassifyFn] = {
     "helm": _classify_helm,
     "dns": _classify_dns,
     "endpoint_probe": _classify_endpoint_probe,
+    "terraform": _classify_terraform,
     "loki": _classify_loki,
     **{service: partial(classify_endpoint, service) for service in METRICS_ENDPOINTS},
     "victoria_logs": _classify_victoria_logs,
@@ -1981,6 +1984,8 @@ def load_env_integrations() -> list[dict[str, Any]]:
         integrations.append(_active_env_record("dns", dns_settings))
     if endpoint_probe_settings := _endpoint_probe_env():
         integrations.append(_active_env_record("endpoint_probe", endpoint_probe_settings))
+    if terraform_settings := _terraform_env():
+        integrations.append(_active_env_record("terraform", terraform_settings))
     if loki_settings := _loki_env():
         integrations.append(_active_env_record("loki", loki_settings))
 

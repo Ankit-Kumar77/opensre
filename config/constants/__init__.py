@@ -925,6 +925,8 @@ if TYPE_CHECKING:
     from config.constants.tenancy import (
         INTEGRATIONS_STORE_PATH_ENV as INTEGRATIONS_STORE_PATH_ENV,
     )
+    from config.constants.terraform import TERRAFORM_PLAN_JSON_ENV as TERRAFORM_PLAN_JSON_ENV
+    from config.constants.terraform import TERRAFORM_SERVICE_ENV as TERRAFORM_SERVICE_ENV
     from config.constants.tooling import (
         DEFAULT_APPROVAL_EXPIRY_SECONDS as DEFAULT_APPROVAL_EXPIRY_SECONDS,
     )

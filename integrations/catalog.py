@@ -20,6 +20,7 @@ from config.constants.new_relic import (
     NEW_RELIC_API_KEY_ENV,
     NEW_RELIC_INSTANCES_ENV,
 )
+from config.constants.terraform import TERRAFORM_PLAN_JSON_ENV
 from config.constants.yandex_cloud import (
     YC_FOLDER_ID_ENV,
     YC_IAM_TOKEN_ENV,
@@ -117,6 +118,7 @@ def load_env_integration_services() -> list[str]:
 
     add("dns", _all_env(DNS_HOSTNAME_ENV, DNS_RESOLVERS_ENV))
     add("endpoint_probe", _env_is_set(ENDPOINT_PROBE_URL_ENV))
+    add("terraform", _env_is_set(TERRAFORM_PLAN_JSON_ENV))
     add("loki", _all_env(LOKI_URL_ENV, LOKI_LABELS_ENV))
     add("kafka", _env_is_set(KAFKA_BOOTSTRAP_SERVERS_ENV))
     add(

@@ -382,6 +382,13 @@ _BUILTIN_SPECS: tuple[IntegrationSpec, ...] = (
         verify_order=109,
     ),
     IntegrationSpec(
+        service="terraform",
+        has_verifier=True,
+        direct_effective=True,
+        setup_order=65,
+        verify_order=110,
+    ),
+    IntegrationSpec(
         service="linux_host",
         has_verifier=True,
         direct_effective=True,

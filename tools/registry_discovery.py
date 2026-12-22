@@ -94,6 +94,7 @@ INTEGRATION_TOOL_PACKAGES: tuple[str, ...] = (
     "integrations.dns.tools",
     "integrations.endpoint_probe.tools",
     "integrations.nginx.tools",
+    "integrations.terraform.tools",
     "integrations.linux_host.tools",
     "integrations.aerospike.tools",
     "integrations.loki.tools",
