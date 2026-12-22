@@ -47,9 +47,12 @@ def _statement(value: Any) -> str:
 class Review:
     """Keep each proposal tied to its original evidence and predicted follow-up tool."""
 
-    def __init__(self, ledger: EvidenceLedger, available: set[str]) -> None:
+    def __init__(
+        self, ledger: EvidenceLedger, available: set[str], *, domains: dict[str, str] | None = None
+    ) -> None:
         self.ledger = ledger
         self.available = available
+        self.domains = domains
         self.proposals: list[dict[str, Any]] = []
         self.boundary = 0
         self.retried = False
@@ -128,6 +131,22 @@ Return the final report with cited summary and an additional checks array. For e
 after E{self.boundary}. Use empty arrays for missing evidence. Include contrary evidence even when support exists.
 Keep summary factual. Do not supply a probable_cause field. Give safe next checks under verification."""
 
+    def _eligible(self, records: list[dict[str, Any]]) -> bool:
+        """Keep incident citations current and respect operator-defined source boundaries."""
+        if any(
+            row["id"] in self.ledger.repeated
+            or row.get("timing") in {"baseline", "repeat", "outside_window"}
+            for row in records
+        ):
+            return False
+        if self.domains is None:
+            return True
+        sources = {row["source"] for row in records}
+        if len(sources) == 1:
+            return True
+        domains = {self.domains.get(source) for source in sources}
+        return None not in domains and len(domains) == 1
+
     def results(self, text: str) -> list[dict[str, Any]]:
         checks = document(text).get("checks")
         rows = checks if isinstance(checks, list) and self.challenged and len(checks) <= 3 else []
@@ -149,20 +168,21 @@ Keep summary factual. Do not supply a probable_cause field. Give safe next check
             if support is None or against is None or set(support) & set(against):
                 continue
             item.update(support=support, against=against)
-            if against:
-                item["status"] = "conflicting" if support else "challenged"
+            if against and support:
+                item["status"] = "conflicting"
                 continue
             basis = [prior[key] for key in proposal["basis"]]
+            checks_used = [fresh[key] for key in support or against]
+            if not self._eligible(basis + checks_used):
+                continue
             independent = any(
                 r["status"] == "observed" and r["tool"] != proposal["test_tool"] for r in basis
             )
             if independent and any(
-                key not in self.ledger.repeated
-                and fresh[key]["status"] == "observed"
-                and fresh[key]["tool"] == proposal["test_tool"]
-                for key in support
+                row["status"] == "observed" and row["tool"] == proposal["test_tool"]
+                for row in checks_used
             ):
-                item["status"] = "supported"
+                item["status"] = "challenged" if against else "supported"
         return output
 
 

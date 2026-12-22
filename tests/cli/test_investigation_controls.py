@@ -104,18 +104,27 @@ def _model_for_review(check: dict[str, Any]) -> ScriptedModel:
 
 
 @pytest.mark.parametrize(
-    ("check", "expected"),
+    ("check", "expected", "separate"),
     [
-        ({"support": ["E2"], "against": []}, "supported"),
-        ({"support": [], "against": ["E2"]}, "challenged"),
-        ({"support": ["E1"], "against": []}, "unverified"),
-        ({"support": ["E2"], "against": ["E2"]}, "unverified"),
-        ({"support": ["E77"], "against": []}, "unverified"),
+        ({"support": ["E2"], "against": []}, "supported", False),
+        pytest.param({"support": ["E2"], "against": []}, "unverified", True, id="separate-domains"),
+        ({"support": [], "against": ["E2"]}, "challenged", False),
+        ({"support": ["E1"], "against": []}, "unverified", False),
+        ({"support": ["E2"], "against": ["E2"]}, "unverified", False),
+        ({"support": ["E77"], "against": []}, "unverified", False),
     ],
 )
 def test_actual_read_after_prediction_required(
-    monkeypatch: pytest.MonkeyPatch, check: dict[str, Any], expected: str
+    monkeypatch: pytest.MonkeyPatch,
+    check: dict[str, Any],
+    expected: str,
+    tmp_path: Path,
+    separate: bool,
 ) -> None:
+    if separate:
+        (tmp_path / "investigation.toml").write_text(
+            '[correlation_domains]\naerospike="prod"\nopentelemetry="stage"'
+        )
     contacted = []
 
     def fetch(self: MetricsEndpoint, path: str, params: dict[str, str] | None = None) -> bytes:

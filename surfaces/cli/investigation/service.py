@@ -145,7 +145,7 @@ def investigate(
         dependencies=dependencies,
         authorized=authorized,
     )
-    review = Review(ledger, {t.name for t in scope.tools})
+    review = Review(ledger, {t.name for t in scope.tools}, domains=scope.policy.correlation_domains)
     report: dict[str, Any] = {
         "metrics": metrics.summary([]),
         "start_utc": start,
