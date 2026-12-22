@@ -40,7 +40,8 @@ def requests_made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return ends
 
 
-def test_fixed_windows_ledger_and_confirmation(requests_made: list[int]) -> None:
+def test_fixed_windows_ledger_and_confirmation(requests_made: list[int], tmp_path: Path) -> None:
+    (tmp_path / "investigation.toml").write_text("parallel_history=true")
     decisions = []
 
     def confirm(source: str, tool: str, args: str) -> bool:
@@ -198,3 +199,41 @@ def test_cli_history_only_and_invalid_inputs(
     assert result.exit_code == 0, result.output
     assert "Possible leak" in result.output and "hours remaining" in result.output
     assert "Previous day [E2]" in result.output and "Observed events" not in result.output
+
+
+def test_concurrent_windows_preserve_budget_identity_and_failure_isolation(
+    requests_made: list[int], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from threading import Barrier
+
+    barrier = Barrier(2)
+    original = MetricsEndpoint.fetch
+
+    def fetch(endpoint: MetricsEndpoint, path: str, params: dict[str, str] | None = None) -> bytes:
+        assert params
+        if requests_made:
+            barrier.wait(timeout=6)
+            if requests_made[0] - int(params["end"]) == 604800:
+                raise ValueError("sensitive")
+        return original(endpoint, path, params)
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    (tmp_path / "investigation.toml").write_text("parallel_history=true")
+    report = service.investigate(
+        "",
+        30,
+        CATALOG,
+        options=Options(history=HistoryOptions(QUERY, ("week", "day"), only=True), max_reads=3),
+    )
+    assert report["reads_used"] == 3 and "sensitive" not in str(report)
+    assert [(r["id"], r["status"]) for r in report["evidence"]] == [
+        ("E1", "observed"),
+        ("E2", "unavailable"),
+        ("E3", "observed"),
+    ]
+    assert [(r["period"], r["evidence"]) for r in report["history"]["comparisons"]] == [
+        ("week", "E2"),
+        ("day", "E3"),
+    ]
+    assert report["history"]["status"] == "partial"
+    assert {e["evidence"] for e in report["timeline"]["events"]} == {"E1"}

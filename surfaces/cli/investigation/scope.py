@@ -46,6 +46,7 @@ class Policy(BaseModel):
     incident_memory: bool = True
     memory_recall: bool = True
     history_enabled: bool = True
+    parallel_history: bool = False
     history_periods: list[Literal["day", "week"]] = Field(
         default_factory=lambda: list[Literal["day", "week"]](("day", "week"))
     )

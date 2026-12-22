@@ -103,6 +103,9 @@ def investigate(
             "memory_recall": scope.policy.incident_memory and scope.policy.memory_recall,
             "status": "preview",
             "history_enabled": scope.policy.history_enabled,
+            "parallel_history": scope.policy.history_enabled
+            and scope.policy.parallel_history
+            and not scope.confirm_reads,
             "history_periods": scope.policy.history_periods if scope.policy.history_enabled else [],
             "sources": scope.inventory,
             "max_reads": scope.reads,

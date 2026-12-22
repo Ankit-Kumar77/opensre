@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -120,6 +122,47 @@ def _read(
     return info, series
 
 
+def _baselines(
+    options: HistoryOptions,
+    scope: Scope,
+    tool: RegisteredTool,
+    ledger: EvidenceLedger,
+    end: int,
+    minutes: int,
+) -> list[tuple[int, RangeWindow, dict[str, Any], Series | None]]:
+    """Run two independent baselines only after current data and scope have passed validation."""
+    periods = options.compare
+    parallel = scope.policy.parallel_history and len(periods) == 2 and not scope.confirm_reads
+    if ledger.remaining < len(periods):
+        raise ScopeError("Insufficient budget for baseline reads.")
+
+    def collect(
+        period: str, local: EvidenceLedger
+    ) -> tuple[int, RangeWindow, dict[str, Any], Series | None]:
+        offset = {"day": 86400, "week": 604800}[period]
+        window = RangeWindow(end - offset)
+        info, series = _read(tool, scope, local, options.query, period, window, minutes)
+        return offset, window, info, series
+
+    if not parallel:
+        return [collect(period, ledger) for period in periods]
+    # A worker has one reserved read and no shared timeline, ID allocator or confirmation UI.
+    ledger.remaining -= len(periods)
+    workers = [EvidenceLedger(1, ledger.sources) for _ in periods]
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="history") as pool:
+        futures = [
+            pool.submit(copy_context().run, collect, period, worker)
+            for period, worker in zip(periods, workers, strict=True)
+        ]
+        results = [future.result() for future in futures]
+    for worker, (_, _, info, _) in zip(workers, results, strict=True):
+        for record in worker.records:
+            key = f"E{len(ledger.records) + 1}"
+            info["evidence"] = key
+            ledger.records.append({**record, "id": key})
+    return results
+
+
 def analyze(
     options: HistoryOptions,
     scope: Scope,
@@ -157,10 +200,9 @@ def analyze(
         summary["change"]["at_utc"] = change.isoformat()
     current.update(summary)
     result["status"] = "analyzed"
-    for period in options.compare:
-        offset = {"day": 86400, "week": 604800}[period]
-        prior = RangeWindow(window.end - offset)
-        info, baseline = _read(tool, scope, ledger, options.query, period, prior, minutes)
+    for offset, prior, info, baseline in _baselines(
+        options, scope, tool, ledger, window.end, minutes
+    ):
         comparisons.append(info)
         if baseline is not None and not prior.matches(window):
             info["status"] = "different_series"
