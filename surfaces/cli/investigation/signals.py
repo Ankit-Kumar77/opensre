@@ -181,7 +181,14 @@ def signals(payload: str) -> list[Signal]:
     except (ValueError, RecursionError):
         return []
     return [
-        Signal(at, kind, _identifier(detail), **dims)
+        Signal(
+            at,
+            kind,
+            _identifier(detail),
+            configured_service=bool(dims.get("service"))
+            and kind in {"alarm_transition", "cloudtrail_attempt", "terraform_plan"},
+            **dims,
+        )
         for kind, value, detail, dims in _observations(data)
         if (at := event_time(value)) is not None
     ]

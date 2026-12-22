@@ -254,7 +254,9 @@ class EvidenceLedger:
             else:
                 observed = signals(payload)
                 before = len(self.timeline.events)
-                links = self.timeline.add(record["id"], record["source"], observed)
+                links = self.timeline.add(
+                    record["id"], record["source"], observed, partial=state == "partial"
+                )
                 record["event_count"] = len(self.timeline.events) - before
                 record["timing"] = (
                     "event"
@@ -265,6 +267,14 @@ class EvidenceLedger:
                 )
                 if links:
                     message["related"] = links[:3]
+                    if len({event.source for event in self.timeline.events}) >= 3:
+                        groups = [
+                            group
+                            for group in self.timeline.groups()
+                            if record["id"] in group["evidence"]
+                        ]
+                        if groups:
+                            message["cross_source_groups"] = groups[:2]
         if (
             self.dependencies is not None
             and state in {"observed", "partial"}

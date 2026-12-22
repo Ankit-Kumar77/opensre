@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from core.domain.correlation.event_groups import event_groups
+
 
 def event_time(value: object) -> datetime | None:
     """Accept offset-aware timestamps and contemporary epoch seconds, ms, us or ns."""
@@ -56,6 +58,7 @@ class Signal:
     trace_id: str = ""
     revision: str = ""
     environment: str = ""
+    configured_service: bool = False
 
     def identifiers(self) -> Iterable[tuple[str, str]]:
         if self.trace_id:
@@ -86,6 +89,7 @@ class Event:
     evidence: str
     source: str
     signal: Signal
+    partial: bool = False
 
     def public(self) -> dict[str, str]:
         fields = {
@@ -108,6 +112,8 @@ class Event:
             value = getattr(self.signal, name)
             if value:
                 fields[name] = value
+        if self.signal.service and self.signal.configured_service:
+            fields["service_origin"] = "operator"
         return fields
 
 
@@ -135,7 +141,9 @@ class IncidentTimeline:
         self._domains = None if domains is None else domains.copy()
         self._index: dict[tuple[str, str, str], list[Event]] = defaultdict(list)
 
-    def add(self, evidence: str, source: str, signals: Iterable[Signal]) -> list[dict[str, Any]]:
+    def add(
+        self, evidence: str, source: str, signals: Iterable[Signal], *, partial: bool = False
+    ) -> list[dict[str, Any]]:
         """Keep the strongest and closest match per earlier evidence record."""
         candidates = []
         for signal in dict.fromkeys(signals):
@@ -150,7 +158,7 @@ class IncidentTimeline:
         best: dict[str, tuple[int, float, dict[str, Any]]] = {}
         domain = "" if self._domains is None else self._domains.get(source)
         for signal in candidates:
-            event = Event(f"T{len(self.events) + 1}", evidence, source, signal)
+            event = Event(f"T{len(self.events) + 1}", evidence, source, signal, partial)
             self.events.append(event)
             if not self.within or domain is None:
                 continue
@@ -180,8 +188,15 @@ class IncidentTimeline:
         self.links.extend(links)
         return links
 
+    def groups(self) -> list[dict[str, Any]]:
+        """Use the same domain and identifier index as pairwise links."""
+        return event_groups(self._index, self.within)
+
     def report(self) -> dict[str, Any]:
+        groups = self.groups()
         return {
+            "groups": groups[:8],
+            "groups_omitted": max(0, len(groups) - 8),
             "events": [e.public() for e in sorted(self.events, key=lambda e: e.signal.at)],
             "links": self.links.copy(),
             "within_seconds": self.within,

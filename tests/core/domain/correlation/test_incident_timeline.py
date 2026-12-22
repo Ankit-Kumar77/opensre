@@ -94,3 +94,42 @@ def test_domains_are_exact_and_missing_entries_are_isolated() -> None:
     isolated = IncidentTimeline(NOW, NOW, domains={})
     isolated.add("E1", "logs", [signal])
     assert not isolated.add("E2", "traces", [signal])
+
+
+def test_groups_require_joint_compatibility_and_total_time_span() -> None:
+    def add(
+        timeline: IncidentTimeline, key: str, source: str, offset: int, cluster: str = ""
+    ) -> None:
+        timeline.add(
+            key,
+            source,
+            [Signal(NOW + timedelta(seconds=offset), "log", service="api", cluster=cluster)],
+        )
+
+    timeline = IncidentTimeline(NOW, NOW + timedelta(minutes=5), 60)
+    add(timeline, "E1", "aws", 0, "east")
+    add(timeline, "E2", "loki", 30)
+    add(timeline, "E3", "metrics", 60, "west")
+    assert timeline.links and not timeline.groups()
+    add(timeline, "E4", "aws", 20, "east")
+    add(timeline, "E5", "alerts", 81, "east")
+    assert not timeline.groups()
+    add(timeline, "E6", "alerts", 80, "east")
+    groups = timeline.groups()
+    assert len(groups) == 1 and groups[0]["evidence"] == ["E4", "E2", "E6"]
+    assert groups[0]["span_seconds"] == 60
+
+
+def test_group_priority_and_bounds() -> None:
+    timeline = IncidentTimeline(NOW, NOW, 1)
+    points = [Signal(NOW, "log", service="api", trace_id=str(i)) for i in range(12)]
+    for source in ("loki", "tempo", "grafana"):
+        timeline.add(source, source, points)
+    report = timeline.report()
+    assert len(report["groups"]) == 8 and report["groups_omitted"] == 4
+    assert all(g["match"] == "trace_id" for g in report["groups"])
+    for domains in ({}, {"loki": "prod", "tempo": "prod", "grafana": "dev"}):
+        separate = IncidentTimeline(NOW, NOW, 1, domains=domains)
+        for source in ("loki", "tempo", "grafana"):
+            separate.add(source, source, points)
+        assert not separate.groups()

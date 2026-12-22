@@ -6,11 +6,14 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
+from config.constants.aws import AWS_DIAGNOSTICS_ENV
 from core.llm.types import AgentLLMResponse, ToolCall
 from integrations.alertmanager.client import AlertmanagerClient
+from integrations.loki import LokiClient
 from integrations.victoriametrics.client import VictoriaMetricsClient
 from surfaces.cli.investigation import scope, service
 from surfaces.cli.investigation.evidence import _payload
@@ -202,3 +205,105 @@ def test_malformed_domain_policy_and_log_labels(
         json.dumps({"logs": [{"timestamp": 1767225600, "labels": {"environment": "prod"}}]})
     )[0]
     assert event.environment == "prod"
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_plan_alarm_and_log_group(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, approved: bool
+) -> None:
+    monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
+    monkeypatch.setattr(service, "agent_llm_is_cli_backed", lambda: False)
+    at = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=2)
+    plan = tmp_path / "private.json"
+    plan.write_text(
+        json.dumps({"format_version": "1.2", "timestamp": at.isoformat(), "resource_changes": []}),
+        encoding="utf8",
+    )
+    monkeypatch.setenv(
+        AWS_DIAGNOSTICS_ENV,
+        json.dumps(
+            {
+                "account": "123456789012",
+                "region": "us-west-2",
+                "service": "api",
+                "targets": {"cloudwatch": "latency"},
+            }
+        ),
+    )
+    resolved = {
+        "terraform": {"plan_path": str(plan), "service_name": "api"},
+        "aws": {
+            "region": "us-west-2",
+            "credentials": {"access_key_id": "fixture", "secret_access_key": "private"},
+        },
+        "loki": {"base_url": "https://logs.invalid", "labels": {"service": "api"}},
+    }
+
+    def logs(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {
+            "available": True,
+            "partial": True,
+            "logs": [
+                {
+                    "timestamp": (at + timedelta(seconds=12)).isoformat(),
+                    "labels": {"service": "api"},
+                    "message": "slow",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(LokiClient, "read", logs)
+
+    class Model(ScriptedModel):
+        def invoke(
+            self,
+            messages: list[dict[str, Any]],
+            *,
+            system: str | None = None,
+            tools: list[dict[str, Any]] | None = None,
+        ) -> AgentLLMResponse:
+            assert system and tools
+            self.turns += 1
+            if self.turns == 1:
+                return AgentLLMResponse(
+                    "",
+                    tool_calls=[
+                        ToolCall("a", "loki_logs", {}),
+                        ToolCall("b", "terraform_plan_summary", {}),
+                        ToolCall("c", "aws_alarm_state", {}),
+                    ],
+                )
+            assert ("cross_source_groups" in str(messages)) == approved and "private" not in str(
+                messages
+            )
+            return AgentLLMResponse(json.dumps({"summary": "Signal [E1]", "hypotheses": []}))
+
+    monkeypatch.setattr(service, "default_llm_factory", Model)
+    with patch("integrations.aws.diagnostics.verified_client") as factory:
+        factory.return_value.describe_alarms.return_value = {
+            "MetricAlarms": [
+                {
+                    "AlarmName": "latency",
+                    "StateValue": "ALARM",
+                    "StateTransitionedTimestamp": at + timedelta(seconds=24),
+                }
+            ]
+        }
+        report = service.investigate(
+            "Check API latency",
+            30,
+            resolved,
+            options=scope.Options(confirm_reads=True),
+            confirm=lambda source, *_: approved or source != "aws",
+        )
+        assert factory.call_count == int(approved)
+    assert report["status"] == "reported" and report["reads_used"] == 3
+    assert report["assessment"]["probable_cause"] == "Insufficient cited evidence."
+    groups = report["timeline"]["groups"]
+    assert bool(groups) == approved
+    if approved:
+        assert (
+            groups[0]["sources"] == ["terraform", "loki", "aws"] and groups[0]["span_seconds"] == 24
+        )
+        assert groups[0]["operator_service_evidence"] == ["E2", "E3"]
+        assert groups[0]["partial_evidence"] == ["E1"]
