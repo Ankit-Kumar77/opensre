@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import click
 
@@ -11,6 +12,13 @@ from infrastructure.process.runtime_flags import is_json_output
 
 @click.command(name="investigate")
 @click.argument("incident", required=False)
+@click.option(
+    "--report",
+    "report_path",
+    type=click.Path(path_type=Path, dir_okay=False),
+    metavar="FILE.md",
+    help="Create a new Markdown incident handoff. Off by default. In interactive mode use /report FILE.md.",
+)
 @click.option(
     "--interactive",
     "-i",
@@ -124,6 +132,7 @@ from infrastructure.process.runtime_flags import is_json_output
 )
 def investigate_command(
     incident: str | None,
+    report_path: Path | None,
     interactive: bool,
     remember: str | None,
     recall: tuple[str, ...],
@@ -152,6 +161,17 @@ def investigate_command(
     from surfaces.cli.investigation.scope import HistoryOptions, Options, ScopeError
     from surfaces.cli.investigation.service import investigate
 
+    if report_path is not None:
+        if interactive or list_sources or history_only:
+            raise click.UsageError(
+                "Use --report for a single model-led investigation. In interactive mode use /report FILE.md."
+            )
+        if (
+            report_path.suffix.lower() != ".md"
+            or report_path.exists()
+            or not report_path.parent.is_dir()
+        ):
+            raise click.UsageError("Choose a new .md file in an existing folder.")
     if interactive and (is_json_output() or list_sources or history_only):
         raise click.UsageError(
             "Use --interactive without --json, --list-sources or --history-only."
@@ -226,6 +246,10 @@ def investigate_command(
         click.echo(json.dumps(report, ensure_ascii=False))
     else:
         render_report(report, minutes)
+    if report_path is not None and report["status"] in {"reported", "inconclusive"}:
+        from surfaces.cli.investigation.report import markdown, save_report
+
+        save_report(report_path, markdown(report))
     if report.get("memory", {}).get("save") == "failed":
         raise SystemExit(1)
     if report["status"] not in ("reported", "preview"):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import click
@@ -11,6 +12,7 @@ import click
 from surfaces.cli.investigation.conversation import Conversation
 from surfaces.cli.investigation.evidence import ConfirmRead
 from surfaces.cli.investigation.output import render_report
+from surfaces.cli.investigation.report import markdown, save_report
 from surfaces.cli.investigation.scope import (
     Catalog,
     HistoryOptions,
@@ -68,12 +70,13 @@ def run_session(
     if scope.confirm_reads and confirm is None:
         raise ScopeError("Read confirmation requires an interactive terminal.")
     session = Conversation(scope)
-    help_text = "/scope  /history  /compare  /clear  /help  /exit"
+    help_text = "/scope  /history  /compare  /report FILE.md  /clear  /help  /exit"
     click.echo("Read-only investigation / " + help_text)
     _scope(session, minutes)
     click.echo("Each question starts fresh checks. Recent summaries are sent as context.")
     if options.remember or options.recall or options.history != HistoryOptions():
         click.echo("Save, recall and metric history options apply to the first question only.")
+    latest: str | None = None
     pending = initial.strip()
     while True:
         if not pending:
@@ -96,7 +99,17 @@ def run_session(
                     _show(turn)
             elif question == "/compare":
                 _compare(session)
+            elif question.startswith("/report "):
+                if latest is None:
+                    click.echo("Run an investigation first.")
+                else:
+                    try:
+                        save_report(Path(question.partition(" ")[2].strip()), latest)
+                        click.echo("Latest investigation exported.")
+                    except click.ClickException as exc:
+                        click.echo(exc.format_message(), err=True)
             elif question == "/clear":
+                latest = None
                 session.clear()
                 click.echo("Session context cleared. Source permissions unchanged.")
             else:
@@ -109,5 +122,6 @@ def run_session(
         if report["status"] == "reported":
             click.echo(f"\nReport {session.number}")
         render_report(report, minutes)
+        latest = markdown(report) if report["status"] in {"reported", "inconclusive"} else None
         if report["status"] == "error" or report.get("memory", {}).get("save") == "failed":
             raise SystemExit(1)
