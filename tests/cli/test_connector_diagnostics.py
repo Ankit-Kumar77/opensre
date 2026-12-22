@@ -558,3 +558,74 @@ def test_selected_aws_tools_and_injection(monkeypatch: pytest.MonkeyPatch) -> No
         assert failure.details["status"] == "unavailable" and "private" not in failure.content
     monkeypatch.delenv(AWS_DIAGNOSTICS_ENV)
     assert not diagnostic_tools(sources, datetime.now(UTC), 30)
+
+
+def test_aws_incident_times_and_privacy(monkeypatch: pytest.MonkeyPatch) -> None:
+    sources = _resolve(
+        {"aws": {"region": "us-west-2", "access_key_id": "fixture", "secret_access_key": "private"}}
+    )
+    policy = {
+        "account": "123456789012",
+        "region": "us-west-2",
+        "service": "checkout",
+        "targets": {"cloudwatch": "api-alert", "cloudtrail": "api"},
+    }
+    monkeypatch.setenv(AWS_DIAGNOSTICS_ENV, json.dumps(policy))
+    tools = diagnostic_tools(sources, datetime.now(UTC), 23)
+    assert {t.name for t in tools} == {"aws_alarm_state", "aws_resource_activity"}
+    assert all(t.validate_public_input({"since": "override"}) for t in tools)
+    now = datetime.now(UTC)
+    transition = now - timedelta(minutes=8)
+    with patch("integrations.aws.diagnostics.verified_client") as factory:
+        client = factory.return_value
+        client.describe_alarms.return_value = {
+            "MetricAlarms": [
+                {
+                    "AlarmName": "api-alert",
+                    "StateValue": "ALARM",
+                    "StateReason": "private",
+                    "StateUpdatedTimestamp": now,
+                    "StateTransitionedTimestamp": transition,
+                }
+            ]
+        }
+        alarm = _run(sources, "aws_alarm_state")
+        assert "private" not in alarm.content
+        signal = signals(json.loads(alarm.content)["observations"])[0]
+        assert signal.at == transition and signal.kind == "alarm_transition"
+        client.describe_alarms.assert_called_once_with(
+            AlarmNames=["api-alert"], AlarmTypes=["MetricAlarm"]
+        )
+        event = {
+            "EventName": "UpdateClusterVersion",
+            "EventTime": transition,
+            "EventSource": "eks.amazonaws.com",
+            "ReadOnly": "false",
+            "Resources": [{"ResourceName": "api"}],
+            "Username": "private",
+            "CloudTrailEvent": "private",
+        }
+        client.lookup_events.return_value = {
+            "Events": [
+                event,
+                {**event, "ReadOnly": "true"},
+                {**event, "Resources": [{"ResourceName": "private"}]},
+                {**event, "EventTime": now - timedelta(hours=1)},
+            ],
+            "NextToken": "private",
+        }
+        result = _run(sources, "aws_resource_activity")
+        assert result.details["status"] == "partial" and "private" not in result.content
+        args = client.lookup_events.call_args.kwargs
+        assert args["EndTime"] - args["StartTime"] == timedelta(minutes=23)
+        assert args["LookupAttributes"] == [
+            {"AttributeKey": "ResourceName", "AttributeValue": "api"}
+        ]
+        payload = json.loads(result.content)["observations"]
+        items = signals(payload)
+        assert (
+            len(items) == 1
+            and items[0].kind == "cloudtrail_attempt"
+            and items[0].service == "checkout"
+        )
+        assert json.loads(payload)["coverage"] == {"examined": 4, "returned": 1, "more": True}

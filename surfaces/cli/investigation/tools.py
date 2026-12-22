@@ -34,6 +34,10 @@ _APPLICATION_FIELDS = (
 
 
 DIAGNOSTICS = {
+    "aws_alarm_state": Diagnostic((), ("aws_alarm",), context=("region",)),
+    "aws_resource_activity": Diagnostic(
+        (), ("aws_activity", "coverage"), "since", context=("region",)
+    ),
     "aws_ec2_status": Diagnostic((), ("health",), context=("region", "kind")),
     "aws_eks_health": Diagnostic((), ("health",), context=("region", "kind")),
     "aws_rds_health": Diagnostic((), ("health",), context=("region", "kind")),

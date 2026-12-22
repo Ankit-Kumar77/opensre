@@ -31,14 +31,16 @@ class _ScopedRead:
     def extract_params(self, sources: dict[str, Any]) -> dict[str, Any]:
         return {"scope": DiagnosticScope.resolve(sources.get("aws"), self.kind)}
 
-    def run(self, scope: DiagnosticScope | None = None, **_kwargs: Any) -> dict[str, Any]:
+    def run(
+        self, scope: DiagnosticScope | None = None, since: str = "", until: str = "", **_kwargs: Any
+    ) -> dict[str, Any]:
         if not isinstance(scope, DiagnosticScope) or scope.kind != self.kind:
             return {
                 "available": False,
                 "source": "aws",
                 "error": "Check the AWS diagnostic policy and selected instance.",
             }
-        return read(scope)
+        return read(scope, since=since, until=until)
 
 
 class EC2Status(_ScopedRead, BaseTool):
@@ -88,3 +90,34 @@ aws_eks_health = EKSHealth()
 aws_rds_health = RDSHealth()
 aws_target_health = TargetHealth()
 aws_scaling_health = ScalingHealth()
+
+
+class AlarmState(_ScopedRead, BaseTool):
+    source = "aws"
+    surfaces = (ToolSurface.ACTION, ToolSurface.CHAT)
+    name = "aws_alarm_state"
+    kind = "cloudwatch"
+    evidence_type = EvidenceType.EVENTS
+    description = "Read the current state of the configured CloudWatch metric alarm. A state update may occur without a transition."
+    outputs = {"aws_alarm": "Current state and last transition and update times when provided."}
+
+
+class ResourceActivity(_ScopedRead, BaseTool):
+    source = "aws"
+    surfaces = (ToolSurface.ACTION, ToolSurface.CHAT)
+    name = "aws_resource_activity"
+    kind = "cloudtrail"
+    evidence_type = EvidenceType.EVENTS
+    description = (
+        "Look up CloudTrail management events for the configured resource name, excluding known read-only events. "
+        "Checks the first 50 events in the investigation window or the last 30 minutes in chat. "
+        "An API attempt does not establish success, deployment or causality."
+    )
+    outputs = {
+        "aws_activity": "Event names, timestamps and origins.",
+        "coverage": "Examined and retained event counts.",
+    }
+
+
+aws_alarm_state = AlarmState()
+aws_resource_activity = ResourceActivity()

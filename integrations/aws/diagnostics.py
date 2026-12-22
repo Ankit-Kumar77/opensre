@@ -5,15 +5,21 @@ from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+from integrations.aws.diagnostic_events import alarm, trail
 from integrations.aws.diagnostic_health import health
 from integrations.aws.diagnostic_scope import DiagnosticScope
 from integrations.aws.diagnostic_session import verified_client
 
 
-def read(scope: DiagnosticScope) -> dict[str, Any]:
+def read(scope: DiagnosticScope, *, since: str = "", until: str = "") -> dict[str, Any]:
     try:
         with closing(verified_client(scope)) as client:
-            observations = health(client, scope)
+            if scope.kind == "cloudwatch":
+                observations = alarm(client, scope)
+            elif scope.kind == "cloudtrail":
+                observations = trail(client, scope, since, until)
+            else:
+                observations = health(client, scope)
         return {
             "available": True,
             "source": "aws",

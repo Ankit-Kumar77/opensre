@@ -129,6 +129,11 @@ def _observations(data: Row) -> Iterator[tuple[str, object, object, dict[str, st
         for container in _rows(row, "containers"):
             term = _mapping(container.get("previous_termination"))
             yield "container_exit", term.get("finished_at"), term.get("reason"), dims
+    alarm = _mapping(data.get("aws_alarm"))
+    if alarm.get("transition_utc"):
+        yield "alarm_transition", alarm["transition_utc"], alarm.get("state"), _dimensions(alarm)
+    for item in _rows(data, "aws_activity"):
+        yield "cloudtrail_attempt", item.get("at"), item.get("action"), _dimensions(item)
     plan = _mapping(data.get("terraform_plan"))
     if plan.get("planned_at"):
         yield (
