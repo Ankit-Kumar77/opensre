@@ -574,6 +574,34 @@ With `--json`, inspect `status`, `assessment` and `evidence`. Exit code 0 means 
 
 The model receives your question and selected diagnostic data. Secret filtering and configured guardrails reduce exposure, but free-form log lines can contain sensitive information. Use a trusted model and review reports before sharing. To save a report, redirect JSON output to a protected location outside the repository.
 
+### Control which sources can match
+
+If service names repeat across environments, add an optional `[correlation_domains]` table to `investigation.toml`. Copy exact source selectors from `investigate --list-sources`. Put the table after any top-level settings. Replace the example names with yours.
+
+```toml
+[correlation_domains]
+"loki:prod" = "production"
+"aws:prod" = "production"
+terraform = "production"
+"victoriametrics:stage" = "staging"
+```
+
+- Only sources in the same domain participate in automatic timeline matches. Unlisted sources keep their chronology and cannot form links or groups. An empty table excludes every source from matching. Omit the table to restore matching across all permitted sources.
+- Use up to 128 entries. Domain names start with a lowercase letter or digit and can include dots, underscores and hyphens, up to 64 characters. Wildcards are unsupported. A bare connector name does not cover its named instances.
+- Run `uv run --frozen opensre investigate --list-sources` again to review assignments. This table only controls automatic timeline matching. Use source and tool permissions to limit what the model can see. Dependency mapping is controlled separately.
+
+### Read a multi-source group
+
+```bash
+uv run --frozen opensre investigate --source terraform --source loki:prod --source aws:prod --tool terraform_plan_summary --tool loki_logs --tool aws_alarm_state --minutes 30 --correlate-within 60 --confirm-reads "Compare plan time, errors and alarm transitions. What would verify an actual deployment?"
+```
+
+A group needs at least three distinct sources with a shared trace ID, full revision, namespaced pod or service. All selected events must be mutually compatible. The entire time span must fit the window. Two 45-second gaps cannot form a 90-second group under a 60-second limit.
+
+Each group shows one representative event per source, ordered by event time. For example, a Terraform proposal, a Loki log and a CloudWatch alarm transition within 24 seconds can share a service. Check the cited evidence and verify that a change was actually applied. Configured service names are operator assertions. Logs and alarms can reflect the same underlying observation.
+
+In JSON, inspect `timeline.groups` for up to eight representative groups and `groups_omitted` for additional groups beyond that cap. Each group lists aligned event IDs, evidence IDs, source selectors and event kinds. Check `partial_evidence` for incomplete reads and `operator_service_evidence` for service matches based on configured names. The agent receives up to two applicable groups after each matching read. Groups use existing evidence and do not consume extra connector reads.
+
 ### Check the incident timeline
 
 Use `--correlate-within` to narrow the maximum time between linked observations. For example, compare alerts and metrics that share identifiers within 60 seconds during a 45-minute investigation.
@@ -585,11 +613,11 @@ uv run --frozen opensre --json investigate --source alertmanager --source victor
 
 The optional `max_correlation_seconds` in `investigation.toml` accepts whole seconds from 0 through 3600. It sets the default and ceiling for `--correlate-within`. Without a policy setting both are 300 seconds. Set either value to 0 to disable automatic matching. This keeps the event chronology. The model can still interpret evidence from every permitted read. Restrict `--source` to control which data it can see.
 
-Terminal output includes the first 12 retained events and up to six links. Use `--json` for the full retained timeline. Automatic links require no extra reads and never establish a probable cause by themselves.
+Terminal output includes the first 12 retained events, up to three groups and up to six links. Use `--json` for the full retained timeline. Automatic links require no extra reads and never establish a probable cause by themselves.
 
 In `--json` output, `timeline.events` lists observed events in UTC. Each event has an ID such as `T2`, a source and a reference such as `E1` into `evidence`. IDs follow ingestion order, so read `at_utc` for chronology. The separate `assessment.timeline` contains the model's interpretation.
 
-- Check `timeline.links` for pairs of events from different sources. Each pair names the shared identifier, both event and evidence IDs, and the absolute gap in seconds. For each pair of reads the strongest available match wins, then the smallest gap. The priority is trace ID, full commit revision, pod within a namespace, then service. Conflicting explicit clusters, namespaces, revisions or trace IDs prevent a match.
+- Check `timeline.links` for pairs of events from different sources. Each pair names the shared identifier, both event and evidence IDs, and the absolute gap in seconds. For each pair of reads the strongest available match wins, then the smallest gap. The priority is trace ID, full commit revision, pod within a namespace, then service. Conflicting explicit environments, clusters, namespaces, revisions or trace IDs prevent a match. VictoriaMetrics range and instant samples preserve valid `environment` or `env` labels. Ambiguous or malformed environment values on these samples prevent automatic linking.
 - Verify environment and service ownership. A missing cluster label can let identical names from different environments match. A nearby alert and metric sample can be related even when the sample is normal. A commit alone cannot establish a rollout. Use these links to choose a follow-up check.
 - Reads marked `no_event_time` have no usable structured timestamp, for example a database snapshot or plain log lines. Check their collection time separately. Repeated requests do not add events. Denied, unavailable and empty reads supply no events.
 - The timeline uses only the bounded, filtered observations visible to the model. Duplicate events within a read collapse. `outside_window` counts distinct events outside the requested period. For a dense read the report retains up to 20 evenly spaced entries including the earliest and latest. `omitted` counts events removed by this sampling step. Partial source data, missing timestamps and sampling can hide matches.
