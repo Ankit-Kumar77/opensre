@@ -249,6 +249,8 @@ class SpinnerState:
         self.started_at: float = 0.0
         self.bytes_in: int = 0
         self.phase: str = ""
+        self._model_requests = 0
+        self._model_started = 0.0
         # In-flight tools in start order. The live status row appends the first
         # still-running tool after the phase label; the ReAct loop emits every
         # start before any end, so a single slot would display the last tool
@@ -302,6 +304,7 @@ class SpinnerState:
         self.streaming = True
         self.started_at = time.monotonic()
         self.bytes_in = 0
+        self._model_requests = 0
         self.phase = self.EXECUTING_PHASE
         self._in_flight_actions.clear()
 
@@ -317,6 +320,9 @@ class SpinnerState:
             self.started_at = time.monotonic()
             self._frame_idx = 0
         self.streaming = True
+        if label == self.THINKING_PHASE:
+            self._model_requests += 1
+            self._model_started = time.monotonic()
         self.phase = label
 
     def stop(self) -> None:
@@ -369,6 +375,12 @@ class SpinnerState:
         else:
             elapsed_badge = f"[ {elapsed:.0f}s]"
         label = self.phase or self.THINKING_PHASE
+        if self.phase == self.THINKING_PHASE and self._model_requests:
+            wait = time.monotonic() - self._model_started
+            if wait >= 30:
+                label = f"Waiting on model #{self._model_requests} ({wait:.0f}s)"
+            elif self._model_requests > 1:
+                label = f"{label} · model #{self._model_requests}"
         action = self.active_action
         if action:
             label = f"{label} · {action}"

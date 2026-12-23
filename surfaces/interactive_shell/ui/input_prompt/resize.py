@@ -64,12 +64,12 @@ def _size_changed(previous: Size | None, current: Size) -> bool:
 def install_shrink_resize_guard(
     app: Application[Any],
     *,
-    rerender_banner: Callable[[], None] | None = None,
+    rerender_banner: Callable[[], bool] | None = None,
 ) -> None:
     """Install height + resize chrome guards for banner-safe layout.
 
     ``rerender_banner`` clears the viewport and reprints the static launch
-    banner at the new size. When provided, resize skips prompt-toolkit's
+    banner at the new size. When it returns True, resize skips prompt-toolkit's
     partial erase (which stacks Auto/composer ghosts) and redraws the live
     region from the cursor below the fresh banner.
     """
@@ -100,11 +100,12 @@ def install_shrink_resize_guard(
     def _on_resize() -> None:
         output.disable_autowrap()
         renderer._min_available_height = 0
-        renderer._last_screen = None
-        if rerender_banner is not None:
+        # After submission the banner stays in scrollback. Preserve the
+        # cursor and prior frame for prompt-toolkit to erase before repaint.
+        if rerender_banner is not None and rerender_banner():
+            renderer._last_screen = None
             # Full chrome reset: clear + static banner, then redraw the live
             # region only. Do not call original erase — it leaves ghosts.
-            rerender_banner()
             renderer.reset(leave_alternate_screen=False)
             app._request_absolute_cursor_position()
             app._redraw()

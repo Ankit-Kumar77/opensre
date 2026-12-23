@@ -21,6 +21,21 @@ def test_inline_spinner_includes_phase_and_stop_hint() -> None:
     assert "Press ESC to stop" in rendered
 
 
+def test_model_wait_counts_requests_not_repaints() -> None:
+    spinner = SpinnerState()
+    spinner.start()
+    spinner.set_phase(spinner.THINKING_PHASE)
+    spinner._model_started -= 60
+    for _ in range(3):
+        assert "Waiting on model #1" in re.sub(r"\x1b\[[0-9;]*m", "", spinner.inline_spinner_ansi())
+    spinner.set_phase(spinner.THINKING_PHASE)
+    assert "model #2" in re.sub(r"\x1b\[[0-9;]*m", "", spinner.inline_spinner_ansi())
+    spinner.stop()
+    spinner.start()
+    spinner.set_phase(spinner.THINKING_PHASE)
+    assert "model #2" not in re.sub(r"\x1b\[[0-9;]*m", "", spinner.inline_spinner_ansi())
+
+
 def test_long_phase_clips_to_one_prompt_column_budget() -> None:
     """A long phase label must not soft-wrap past the one reserved prompt row."""
     from surfaces.shared.terminal.prompt_layout import prompt_line_width, prompt_text_width

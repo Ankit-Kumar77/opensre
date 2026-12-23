@@ -118,8 +118,9 @@ def test_resize_with_banner_hook_skips_partial_erase_and_redraws() -> None:
 
     banner_calls: list[int] = []
 
-    def _rerender() -> None:
+    def _rerender() -> bool:
         banner_calls.append(1)
+        return True
 
     install_shrink_resize_guard(app, rerender_banner=_rerender)
     app._on_resize()
@@ -131,6 +132,19 @@ def test_resize_with_banner_hook_skips_partial_erase_and_redraws() -> None:
     app._redraw.assert_called_once()
     assert renderer._min_available_height == 0
     assert renderer._last_screen is None
+
+
+def test_busy_resize_preserves_the_live_frame_for_erase() -> None:
+    app: Any = MagicMock()
+    frame = _Screen(height=6)
+    app.renderer._last_screen = frame
+    erase_and_redraw = app._on_resize
+    install_shrink_resize_guard(app, rerender_banner=lambda: False)
+    for _ in range(3):
+        app._on_resize()
+    assert erase_and_redraw.call_count == 3
+    assert app.renderer._last_screen is frame
+    app.renderer.reset.assert_not_called()
 
 
 def test_shrink_resize_guard_disables_autowrap_after_render() -> None:
