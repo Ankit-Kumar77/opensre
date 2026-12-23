@@ -198,6 +198,9 @@ def test_instance_isolation_and_tool_policy(tmp_path: Path) -> None:
         select_scope(sources, now, 10, Options())
     with pytest.raises(ScopeError):
         select_scope(sources, now, 10, Options(sources=("aerospike:bad",)))
+    with pytest.raises(ScopeError, match="service:instance") as error:
+        select_scope(sources, now, 10, Options(sources=("aerospike",)))
+    assert "west" not in str(error.value)
     picked = select_scope(sources, now, 10, Options(sources=("aerospike:west",)))
     assert picked.configs == {"aerospike": {"base_url": "https://west.invalid"}}
     assert picked.names == {"aerospike": "aerospike:west"}

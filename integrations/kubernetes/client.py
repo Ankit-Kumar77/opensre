@@ -206,7 +206,9 @@ class KubernetesClient:
         try:
             namespace = self.config.namespace or "default"
             core_v1, _, _ = self._get_clients()
-            pod_list = core_v1.list_namespaced_pod(namespace=namespace, limit=1)
+            pod_list = core_v1.list_namespaced_pod(
+                namespace=namespace, limit=1, _request_timeout=(5, 10)
+            )
             pod_count = len(pod_list.items or [])
             return ProbeResult.passed(
                 f"Connected to Kubernetes cluster; namespace '{namespace}' accessible "
@@ -241,7 +243,9 @@ class KubernetesClient:
             kwargs: dict[str, Any] = {"limit": limit}
             if label_selector:
                 kwargs["label_selector"] = label_selector
-            pod_list = core_v1.list_namespaced_pod(namespace=namespace, **kwargs)
+            pod_list = core_v1.list_namespaced_pod(
+                namespace=namespace, _request_timeout=(5, 10), **kwargs
+            )
             pods = []
             for pod in pod_list.items or []:
                 meta = pod.metadata

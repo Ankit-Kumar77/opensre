@@ -261,7 +261,9 @@ def select_scope(resolved: Catalog, end: datetime, minutes: int, options: Option
             available[selector] = tools
     if requested - available.keys():
         raise ScopeError(
-            "Requested source unavailable or not permitted. Check --list-sources and integrations verify."
+            "Requested source unavailable or not permitted. Run opensre investigate --list-sources "
+            "and copy the exact service or service:instance. If missing, check investigation.toml "
+            "and opensre integrations setup <service>, then opensre integrations verify <service>."
         )
     if blocked - {*candidates, *(s for s, _ in candidates.values())}:
         raise ScopeError("Unknown exclusion. Check --list-sources.")

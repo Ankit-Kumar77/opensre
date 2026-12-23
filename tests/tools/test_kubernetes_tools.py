@@ -201,6 +201,7 @@ def test_list_pods_run_happy_path(monkeypatch) -> None:  # type: ignore[no-untyp
 
     assert result["available"] is True
     assert result["total"] == 2
+    assert mock_core.list_namespaced_pod.call_args.kwargs["_request_timeout"] == (5, 10)
     assert result["pods"][0]["name"] == "web-abc"
 
 

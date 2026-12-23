@@ -156,6 +156,7 @@ def test_probe_access_passed_when_api_succeeds() -> None:
         result = client.probe_access()
 
     assert result.ok
+    assert mock_core.list_namespaced_pod.call_args.kwargs["_request_timeout"] == (5, 10)
     assert "default" in result.detail
 
 
