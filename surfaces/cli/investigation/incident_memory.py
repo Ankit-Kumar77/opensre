@@ -5,13 +5,33 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from config.constants.paths import session_home
 from surfaces.cli.investigation.evidence import ConfirmRead
-from surfaces.cli.investigation.scope import Options, Scope, ScopeError
+from surfaces.cli.investigation.scope import Options, Policy, Scope, ScopeError
 from surfaces.cli.investigation.storage.database import IncidentError
 from surfaces.cli.investigation.storage.entries import Entry, Store, scrub
+
+
+def _validate_recall(entry: Entry, policy: Policy) -> None:
+    if entry.verdict in ("incorrect", "unsupported"):
+        raise ScopeError("Recall blocked for an incorrect or unsupported report.")
+    if (
+        policy.memory_require_review
+        and entry.origin == "investigation"
+        and entry.verdict != "accurate"
+    ):
+        raise ScopeError("Recall requires an accurate review for generated reports.")
+    if policy.memory_max_age_days is not None:
+        try:
+            created = datetime.fromisoformat(entry.created_utc)
+            age = datetime.now(UTC) - created
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise ScopeError("Invalid incident creation time.") from exc
+        if not timedelta(0) <= age <= timedelta(days=policy.memory_max_age_days):
+            raise ScopeError("Entry outside the permitted recall age.")
 
 
 def _context(entry: Entry) -> dict[str, Any]:
@@ -22,6 +42,8 @@ def _context(entry: Entry) -> dict[str, Any]:
         "kind": entry.kind,
         "origin": entry.origin,
         "date": entry.created_utc,
+        "report_review": entry.verdict,
+        "confirmed_utc": entry.confirmed_utc,
         "title": scrub(entry.title, 160),
         "sources": entry.sources,
         "past_notes": body[:2000],
@@ -36,6 +58,28 @@ class MemoryPlan:
     store: Store
     title: str | None
     entries: tuple[Entry, ...]
+
+    def provenance(self) -> list[dict[str, Any]]:
+        """Summarize prior context without copying titles, causes or notes."""
+        return [
+            {
+                "id": e.id,
+                "kind": e.kind,
+                "origin": e.origin,
+                "created_utc": e.created_utc,
+                "verdict": e.verdict,
+                "confirmed": bool(e.confirmed_utc),
+                "truncated": len(e.body) > 2000,
+            }
+            for e in self.entries
+        ]
+
+    def recheck(self, policy: Policy) -> None:
+        """Stop if the operator-selected snapshot changed during setup."""
+        for entry in self.entries:
+            if self.store.get(entry.id) != entry:
+                raise ScopeError("Recalled entry changed. Review the current entry and retry.")
+            _validate_recall(entry, policy)
 
     def context(self) -> str:
         if not self.entries:
@@ -109,15 +153,19 @@ def prepare_memory(
     try:
         title = scrub(options.remember, 160) if options.remember is not None else None
         for key in ids:
-            if scope.confirm_reads and (
-                not confirm
-                or not confirm("incident-memory", "send_to_model", json.dumps({"id": key}))
-            ):
-                raise ScopeError("Recall denied. No notes were sent to the model.")
             entry = store.get(key)
-            if entry.verdict in ("incorrect", "unsupported"):
-                raise ScopeError("Recall blocked for an incorrect or unsupported report.")
+            _validate_recall(entry, scope.policy)
             selected.append(entry)
+        if scope.confirm_reads:
+            for entry in selected:
+                try:
+                    approved = confirm and confirm(
+                        "incident-memory", "send_to_model", json.dumps({"id": entry.id})
+                    )
+                except Exception:
+                    approved = False
+                if approved is not True:
+                    raise ScopeError("Recall denied. No notes were sent to the model.")
     except IncidentError as exc:
         raise ScopeError(str(exc)) from exc
     return MemoryPlan(store, title, tuple(selected))

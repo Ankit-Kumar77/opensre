@@ -157,6 +157,16 @@ def markdown(report: dict[str, Any]) -> str:
             note(
                 f"[{current['evidence']}]  Post-change SLI  {check['status']}  Target {check['target_percent']}%  Complete intervals before/after {check['before_slices']}/{check['after_slices']}"
             )
+    if context := report.get("memory", {}).get("context"):
+        section("Prior context")
+        note("Historical leads only. Verify each against current evidence.")
+        for entry in context:
+            review = entry["verdict"] or (
+                "operator note" if entry["origin"] == "operator" else "unreviewed"
+            )
+            note(
+                f"{entry['id']}  {entry['kind']}  {entry['created_utc']}  {review}  Cause confirmed: {entry['confirmed']}  Notes shortened: {entry['truncated']}"
+            )
     section("Evidence and limitations")
     for row in report["evidence"]:
         note(

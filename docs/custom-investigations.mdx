@@ -131,6 +131,24 @@ Use an exact source selector from `investigate --list-sources`, including any in
 uv run --frozen opensre investigate --source kubernetes --recall ENTRY_ID --confirm-reads "Check whether the earlier failure pattern has returned"
 ```
 
+### Find relevant notes before recall
+
+```bash
+opensre incidents --source kubernetes search --ranked --since-days 30 --limit 5 "checkout probe timeout"
+opensre incidents --source kubernetes show ENTRY_ID
+```
+
+Search is local. Replace `ENTRY_ID` with a returned ID. Ranked search counts distinct matching words across the title, notes, confirmed cause and fix. Ties favor confirmed outcomes, then operator notes or accurate reviews, then title matches and recency. Incorrect and unsupported reports are excluded from ranked results. Omit `--ranked` for literal search. `--since-days` filters by creation time from 1 to 3650 days and defaults to all ages.
+
+Optional top-level settings in `investigation.toml` can restrict model recall without deleting local records. Both are off by default.
+
+```toml
+memory_require_review = true
+memory_max_age_days = 90
+```
+
+With review required, generated reports need an `accurate` verdict. Confirming a cause alone does not review a report. Operator notes remain eligible. The age limit applies to all entries from creation time and accepts 1 to 3650 days. Check effective limits with `opensre investigate --list-sources`. Recall remains explicit. JSON and Markdown identify the selected records, their review and confirmation status and whether notes were shortened.
+
 **Recall sends the selected content to your configured model**, which may be remote. Review it with `show` first. Recall includes the title, source names, date, kind, origin, the first 2000 characters of each note, and any confirmed outcome. The model receives historical context as untrusted data. The report lists recalled IDs separately from current evidence. Historical references cannot satisfy a fresh evidence check. Saving a new investigation preserves source and tool restrictions inherited from recalled entries.
 
 - Use up to three distinct `--recall` IDs. Each uses one read. Reserve at least one additional read for current evidence plus any historical comparisons. `--confirm-reads` prompts separately for every recall. Denying one stops the investigation before sending notes. Neither recall nor saving is available with `--list-sources` or `--history-only`. The existing `--memory` flag analyzes a memory usage gauge.

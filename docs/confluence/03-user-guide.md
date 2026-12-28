@@ -148,6 +148,24 @@ opensre incidents review ENTRY_ID --verdict incorrect
 opensre --json incidents quality
 ```
 
+### Find relevant notes before recall
+
+```bash
+opensre incidents --source kubernetes search --ranked --since-days 30 --limit 5 "checkout probe timeout"
+opensre incidents --source kubernetes show ENTRY_ID
+```
+
+Search is local. Replace `ENTRY_ID` with a returned ID. Ranked search counts distinct matching words across the title, notes, confirmed cause and fix. Ties favor confirmed outcomes, then operator notes or accurate reviews, then title matches and recency. Incorrect and unsupported reports are excluded from ranked results. Omit `--ranked` for literal search. `--since-days` filters by creation time from 1 to 3650 days and defaults to all ages.
+
+Optional top-level settings in `investigation.toml` can restrict model recall without deleting local records. Both are off by default.
+
+```toml
+memory_require_review = true
+memory_max_age_days = 90
+```
+
+With review required, generated reports need an `accurate` verdict. Confirming a cause alone does not review a report. Operator notes remain eligible. The age limit applies to all entries from creation time and accepts 1 to 3650 days. Check effective limits with `opensre investigate --list-sources`. Recall remains explicit. JSON and Markdown identify the selected records, their review and confirmation status and whether notes were shortened.
+
 Saved notes do not establish the cause of a new incident. Recall is explicit. Reviewed benchmark cases can evaluate RCA quality through opensre incidents benchmark. Use its --help for the required case format. Retention is controlled through opensre incidents prune and must follow the team's retention policy.
 
 ## Automatic investigations

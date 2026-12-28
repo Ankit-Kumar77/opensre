@@ -109,6 +109,8 @@ def investigate(
         return {
             "incident_memory": scope.policy.incident_memory,
             "memory_recall": scope.policy.incident_memory and scope.policy.memory_recall,
+            "memory_require_review": scope.policy.memory_require_review,
+            "memory_max_age_days": scope.policy.memory_max_age_days,
             "status": "preview",
             "history_enabled": scope.policy.history_enabled,
             "parallel_history": scope.policy.history_enabled
@@ -186,6 +188,7 @@ def investigate(
         ledger.remaining -= len(memory.entries)
         report["memory"] = {
             "recalled": [entry.id for entry in memory.entries],
+            "context": memory.provenance(),
             "save": "skipped" if memory.title else "not_requested",
         }
     if not scope.tools:
@@ -203,8 +206,6 @@ def investigate(
         prompt = clean(query)
         if conversation is not None:
             prompt += conversation.context()
-        if memory:
-            prompt += memory.context()
         if history_tool:
             with metrics_budget(limits.deadline, limits.read_seconds):
                 history = analyze(options.history, scope, history_tool, ledger, end, minutes)
@@ -228,6 +229,16 @@ def investigate(
             raise ScopeError("Policy changed before investigation.")
         if limits.expired():
             return report
+        if memory and memory.entries:
+            try:
+                memory.recheck(scope.policy)
+            except (ScopeError, IncidentError):
+                report.update(
+                    status="error",
+                    message="Recalled context changed or unavailable. Review the selected entries again.",
+                )
+                return report
+            prompt += memory.context()
         agent = build_agent(
             AgentConfig(
                 llm=default_llm_factory(),

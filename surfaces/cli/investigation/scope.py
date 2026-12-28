@@ -45,6 +45,8 @@ class Policy(BaseModel):
     dependency_map: bool = True
     incident_memory: bool = True
     memory_recall: bool = True
+    memory_max_age_days: int | None = Field(default=None, ge=1, le=3650)
+    memory_require_review: bool = False
     history_enabled: bool = True
     parallel_history: bool = False
     parallel_metrics: bool = False

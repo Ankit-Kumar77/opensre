@@ -116,6 +116,11 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
                 "Local incident memory available / model recall "
                 + ("opt-in" if report["memory_recall"] else "disabled")
             )
+            if report["memory_recall"]:
+                if days := report.get("memory_max_age_days"):
+                    click.echo(f"Maximum recall age / {days} days")
+                if report.get("memory_require_review"):
+                    click.echo("Generated reports require an accurate review before recall.")
         else:
             click.echo("Local incident memory disabled")
         if report["history_enabled"]:

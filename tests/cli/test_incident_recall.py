@@ -104,6 +104,14 @@ def test_explicit_recall_does_not_replace_evidence_or_relax_scope(
     report = json.loads(result.output)
     assert report["reads_used"] == 2 and len(report["evidence"]) == 1
     assert report["memory"]["recalled"] == [entry.id]
+    from surfaces.cli.investigation.report import markdown
+
+    info = report["memory"]["context"][0]
+    assert info["id"] == entry.id and info["confirmed"] and "body" not in info
+    handoff = markdown(report)
+    assert (
+        entry.id in handoff and "prior saturation" not in handoff and "Raised limit" not in handoff
+    )
     saved = store.get(report["memory"]["id"])
     assert saved.origin == "investigation" and not saved.cause and not saved.remediation
     assert (
@@ -184,3 +192,56 @@ def test_rejected_findings_cannot_reenter_model_context(store: Store, verdict: s
     store.review(entry.id, verdict)
     with pytest.raises(ScopeError, match="Recall blocked"):
         service.investigate("check", 30, CATALOG, options=Options(recall=(entry.id,)))
+
+
+def test_review_and_age_limits_apply_only_to_recall(store: Store) -> None:
+    from surfaces.cli.investigation.storage.database import database
+
+    (store.home / "investigation.toml").write_text(
+        "memory_require_review=true\nmemory_max_age_days=30"
+    )
+    entry = store.add(
+        kind="incident", title="Queue", body="Note", sources=("aerospike",), origin="investigation"
+    )
+    opts = Options(recall=(entry.id,), confirm_reads=True)
+    store.confirm(entry.id, "Confirmed separately", None)
+    with pytest.raises(ScopeError, match="accurate review"):
+        service.investigate(
+            "check",
+            30,
+            CATALOG,
+            options=opts,
+            confirm=lambda *_: pytest.fail("unexpected approval"),
+        )
+    store.review(entry.id, "accurate")
+    with pytest.raises(ScopeError, match="denied"):
+        service.investigate("check", 30, CATALOG, options=opts, confirm=lambda *_: False)
+    with database(store.home, write=True) as conn:
+        conn.execute(
+            "UPDATE entries SET created_utc=? WHERE id=?", ("2000-01-01T00:00:00+00:00", entry.id)
+        )
+    with pytest.raises(ScopeError, match="recall age"):
+        service.investigate("check", 30, CATALOG, options=opts, confirm=lambda *_: True)
+    assert store.get(entry.id).verdict == "accurate"
+    preview = service.investigate("", 30, CATALOG, options=Options(preview=True))
+    assert preview["memory_require_review"] and preview["memory_max_age_days"] == 30
+
+
+def test_recall_snapshot_invalidated_during_approval(store: Store) -> None:
+    entry = store.add(
+        kind="runbook", title="Queue", body="No longer available", sources=("aerospike",)
+    )
+
+    def remove(*_args: str) -> bool:
+        store.forget(entry.id)
+        return True
+
+    result = service.investigate(
+        "check",
+        30,
+        CATALOG,
+        options=Options(recall=(entry.id,), confirm_reads=True),
+        confirm=remove,
+    )
+    assert result["status"] == "error" and result["metrics"]["model_requests"] == 0
+    assert "No longer available" not in str(result)
