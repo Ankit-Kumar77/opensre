@@ -98,3 +98,42 @@ def test_agent_can_recover_with_native_tool_during_one_turn() -> None:
     assert result.final_text == "demo-pod is ready"
     assert shell.call_count == 1 and shell.call_args.args[0] == "kubectl get pods"
     presenter.start_background_cli_task.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("run", "status"),
+    [
+        (ForegroundCliResult("partial", "private", None, True, False), "timeout"),
+        (ForegroundCliResult("", "", None, False, True, "private"), "start_failed"),
+        (ForegroundCliResult("", "private", 2, False, False), "failed"),
+    ],
+)
+def test_failed_read_reports_reason_without_local_diagnostics(
+    run: ForegroundCliResult, status: str
+) -> None:
+    presenter = Mock(spec=SubprocessPresenter)
+    with patch("tools.interactive_shell.cli.run_foreground_cli", return_value=run):
+        feedback = run_cli_command(payload="health", context=_context(presenter))
+    assert not feedback["ok"] and feedback["status"] == status
+    assert "private" not in str(feedback) and "partial" not in str(feedback)
+
+
+def test_successful_read_bounds_and_filters_feedback() -> None:
+    presenter = Mock(spec=SubprocessPresenter)
+    run = ForegroundCliResult(
+        "ready sk-private123456789012345 " + "x" * 5000, "private", 0, False, False
+    )
+    with patch("tools.interactive_shell.cli.run_foreground_cli", return_value=run):
+        feedback = run_cli_command(payload="health", context=_context(presenter))
+        config = run_cli_command(payload="integrations show", context=_context(presenter))
+    assert feedback["stdout"].startswith("ready") and feedback["truncated"]
+    assert len(feedback["stdout"]) == 4096 and "private" not in str(feedback)
+    assert "stdout" not in config
+
+
+def test_sensitive_health_output_stays_local() -> None:
+    presenter = Mock(spec=SubprocessPresenter)
+    run = ForegroundCliResult("password=private", "", 0, False, False)
+    with patch("tools.interactive_shell.cli.run_foreground_cli", return_value=run):
+        feedback = run_cli_command(payload="health", context=_context(presenter))
+    assert feedback["output_withheld"] and "stdout" not in feedback

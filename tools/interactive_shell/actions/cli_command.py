@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 from typing import Any
 
@@ -12,6 +13,7 @@ from core.agent_harness.tools import (
     capability_available_from_sources,
     execute_with_action_context,
 )
+from core.domain.memory.safety import redact_memory_unsafe_text
 from core.domain.types.tools import ToolSurface
 from core.tool import RegisteredTool, SideEffectLevel
 from core.tool_framework.utils import object_schema, string_property
@@ -68,6 +70,38 @@ def execute_cli_command_tool(args: dict[str, Any], ctx: ActionToolScope) -> dict
             "status": "started",
             "message": "Check task output before drawing conclusions.",
         }
+    if (run := result.foreground) is not None:
+        if run.start_failed:
+            return {
+                "ok": False,
+                "status": "start_failed",
+                "error": "Command could not start. Check the installation.",
+            }
+        if run.timed_out:
+            return {
+                "ok": False,
+                "status": "timeout",
+                "error": "Command timed out. Results incomplete. Do not repeat unchanged.",
+            }
+        if not result.succeeded:
+            return {
+                "ok": False,
+                "status": "failed",
+                "exit_code": run.exit_code,
+                "error": "Command failed. Check terminal diagnostics before retrying.",
+            }
+        feedback: dict[str, Any] = {"ok": True, "status": "completed", "exit_code": run.exit_code}
+        # Other commands may print configuration or credentials. Keep stderr local.
+        if payload in {"health", "version", "integrations list"}:
+            preview = redact_memory_unsafe_text(run.stdout)
+            if re.search(
+                r"(?i)password|passwd|private key|authorization|bearer |credential|secret|token|api[_ -]?key",
+                preview,
+            ):
+                feedback["output_withheld"] = True
+                return feedback
+            feedback.update(stdout=preview[:4096], truncated=len(preview) > 4096)
+        return feedback
     if result.succeeded:
         return {"ok": True, "status": "completed"}
     if result.outcome == OpensreRunOutcome.DECLINED:

@@ -91,6 +91,7 @@ class OpensreRunResult:
     attempted: bool
     display_command: str | None = None
     succeeded: bool | None = None
+    foreground: ForegroundCliResult | None = None
 
 
 @dataclass(frozen=True)
@@ -313,7 +314,7 @@ def _run_foreground_via_presenter(
     *,
     argv_list: list[str],
     display_command: str,
-) -> bool:
+) -> ForegroundCliResult:
     presenter.print_bold_command(display_command)
     result = run_foreground_cli(argv_list, timeout_seconds=SHELL_COMMAND_TIMEOUT_SECONDS)
     if result.start_failed:
@@ -324,7 +325,7 @@ def _run_foreground_via_presenter(
             )
             presenter.print_error(f"failed to start: {result.start_error}")
         presenter.session.record("cli_command", display_command, ok=False)
-        return False
+        return result
     presenter.print_command_output(result.stdout)
     presenter.print_command_output(result.stderr, style=_ERROR_STYLE)
     if result.timed_out:
@@ -332,12 +333,12 @@ def _run_foreground_via_presenter(
             f"[error]command timed out after {SHELL_COMMAND_TIMEOUT_SECONDS} seconds[/]"
         )
         presenter.session.record("cli_command", display_command, ok=False)
-        return False
+        return result
     ok = result.exit_code == 0
     if not ok:
         presenter.print(f"[error]command failed (exit {result.exit_code}):[/]")
     presenter.session.record("cli_command", display_command, ok=ok)
-    return ok
+    return result
 
 
 def _run_streaming_via_presenter(
@@ -420,6 +421,7 @@ def run_opensre_cli_command_result(
         ToolExecutionMode.FOREGROUND,
         ToolExecutionMode.FOREGROUND_STREAMING,
     }:
+        foreground = None
         if execution_plan.execution_mode is ToolExecutionMode.FOREGROUND_STREAMING:
             succeeded = _run_streaming_via_presenter(
                 presenter,
@@ -427,13 +429,19 @@ def run_opensre_cli_command_result(
                 display_command=display_command,
             )
         else:
-            succeeded = _run_foreground_via_presenter(
+            foreground = _run_foreground_via_presenter(
                 presenter,
                 argv_list=argv_list,
                 display_command=display_command,
             )
+            succeeded = (
+                not foreground.start_failed
+                and not foreground.timed_out
+                and foreground.exit_code == 0
+            )
         return OpensreRunResult(
             outcome=OpensreRunOutcome.EXECUTED_FOREGROUND,
+            foreground=foreground,
             succeeded=succeeded,
             attempted=True,
             display_command=display_command,
