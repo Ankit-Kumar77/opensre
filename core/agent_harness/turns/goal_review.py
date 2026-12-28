@@ -57,7 +57,10 @@ _REVIEW_SYSTEM_PROMPT = (
     "create, or remove something and the agent only looked it up.\n"
     "An honest report of findings, an answer to a question, or a statement "
     "that there is nothing to act on all count as GOAL_REACHED. "
-    "When in doubt, set verdict to GOAL_REACHED."
+    "A catalog search establishes available capabilities only. Failed or pending calls "
+    "cannot establish live findings. If asked for live diagnostics and the agent claims "
+    "results from only these steps, return NOT_REACHED. Accept honest limitations and "
+    "respect denied actions. When in doubt, set verdict to GOAL_REACHED."
 )
 
 _GOAL_SUCCESS_CRITERIA = (
@@ -88,15 +91,32 @@ _GATHER_SUCCESS_CRITERIA = (
 ExecutedToolCall = tuple[str, dict[str, Any]]
 
 
+def action_outcome(name: str, payload: Any, *, failed: bool) -> str:
+    """Classify attempts without sending tool arguments or results to the reviewer."""
+    data = payload if isinstance(payload, dict) else {}
+    if failed or data.get("ok") is False or data.get("cancelled") or data.get("error"):
+        return "failed or declined"
+    if name == "discover_tools":
+        return "catalog only"
+    if data.get("status") == "started":
+        return "pending"
+    return "completed"
+
+
 def tap_executed_tool_names(
     inner: RuntimeEventCallback | None,
     names: list[str],
+    outcomes: list[str] | None = None,
 ) -> RuntimeEventCallback:
     """Wrap ``inner`` to record each executed tool's name into ``names``."""
 
     def _callback(event: RuntimeEvent) -> None:
         if isinstance(event, ToolExecutionEndEvent):
             names.append(event.tool_name)
+            if outcomes is not None:
+                outcomes.append(
+                    action_outcome(event.tool_name, event.result, failed=event.is_error)
+                )
         if inner is not None:
             inner(event)
 
@@ -187,6 +207,7 @@ class _LLMGoalReviewer:
     llm: AgentLLMClient
     user_goal: str
     executed_tool_names: list[str]
+    outcomes: list[str] | None = None
     system_prompt: str = _REVIEW_SYSTEM_PROMPT
     skip_tool_names: frozenset[str] = _SKIP_REVIEW_TOOL_NAMES
     # Action turns skip review on a closing question: it seeks direction from
@@ -238,6 +259,11 @@ class _LLMGoalReviewer:
         tools_line = _format_executed_calls(self.executed_tool_calls)
         if tools_line == "(none)" and self.executed_tool_names:
             tools_line = ", ".join(self.executed_tool_names)
+            if self.outcomes and len(self.outcomes) == len(self.executed_tool_names):
+                tools_line = ", ".join(
+                    f"{name} ({status})"
+                    for name, status in zip(self.executed_tool_names, self.outcomes, strict=True)
+                )
         metric_note = ""
         if self.reject_discovery_only:
             metric_note = "\nMetric query executed: " + (
@@ -257,6 +283,7 @@ def build_goal_reviewer(
     user_goal: str,
     executed_tool_names: list[str],
     *,
+    outcomes: list[str] | None = None,
     plan_incomplete: Callable[[], bool] | None = None,
 ) -> Goal:
     """Build a reviewed :class:`Goal` for one action turn over ``user_goal``.
@@ -272,12 +299,19 @@ def build_goal_reviewer(
         llm=llm,
         user_goal=user_goal,
         executed_tool_names=executed_tool_names,
+        outcomes=outcomes,
         plan_incomplete=plan_incomplete,
     )
 
     def _nudge(_observation: GoalObservation) -> str:
         if plan_incomplete is not None and plan_incomplete():
             return _PLAN_INCOMPLETE_NUDGE
+        if outcomes and "completed" not in outcomes:
+            return (
+                "No completed evidence read was recorded. Catalog entries describe capabilities only. "
+                "For live findings use an authorized relevant read if available, or state the limitation. "
+                "Never retry a declined action, bypass approval or duplicate a pending request."
+            )
         return (
             f"Goal not yet met: {user_goal}. "
             f"Success criteria: {_GOAL_SUCCESS_CRITERIA}. "

@@ -18,6 +18,7 @@ class _ScriptedLLM:
     def __init__(self, content: str) -> None:
         self.content = content
         self.invokes = 0
+        self.prompt = ""
 
     def tool_schemas(self, tools: list[Any]) -> list[dict[str, Any]]:
         _ = tools
@@ -32,6 +33,7 @@ class _ScriptedLLM:
     ) -> AgentLLMResponse:
         _ = (messages, system, tools)
         self.invokes += 1
+        self.prompt = str(messages)
         return AgentLLMResponse(content=self.content)
 
 
@@ -152,3 +154,42 @@ def test_ordinary_turn_goal_review_uses_current_message() -> None:
     )
 
     assert _goal_review_user_request(snapshot.text, snapshot) == snapshot.text
+
+
+def test_catalog_and_failed_reads_do_not_prove_goal_completion() -> None:
+    from types import SimpleNamespace
+
+    from core.agent_harness.turns.action_driver import _generic_tool_result_counts
+    from core.agent_harness.turns.goal_review import tap_executed_tool_names
+    from core.events import ToolExecutionEndEvent
+    from core.llm.types import ToolCall
+    from core.tool.execution import ToolExecutionResult
+
+    names: list[str] = []
+    outcomes: list[str] = []
+    tap = tap_executed_tool_names(None, names, outcomes)
+    llm = _ScriptedLLM('{"verdict":"NOT_REACHED"}')
+    goal = build_goal_reviewer(llm, "Inspect pods", names, outcomes=outcomes)
+    result = SimpleNamespace(tool_results=[])
+    for name, payload in (
+        ("discover_tools", {"tools": ["pods"]}),
+        ("pods", {"ok": False}),
+        ("job", {"status": "started"}),
+    ):
+        tap(ToolExecutionEndEvent(name, name, {"private": "hidden"}, payload, False, 1))
+        result.tool_results.append(
+            (ToolCall(name, name, {}), ToolExecutionResult(content="", details=payload))
+        )
+    assert _generic_tool_result_counts(result) == (3, 0)
+    observation = _obs(text="All pods ready", evidence=3)
+    assert goal.verify and not goal.verify(observation)
+    assert (
+        "catalog only" in llm.prompt
+        and "failed or declined" in llm.prompt
+        and "pending" in llm.prompt
+    )
+    assert "hidden" not in llm.prompt
+    assert goal.nudge and "authorized" in goal.nudge(observation)
+    assert goal.verify(observation) and llm.invokes == 1
+    result.tool_results.append((ToolCall("4", "pods", {}), ToolExecutionResult(content="ready")))
+    assert _generic_tool_result_counts(result) == (4, 1)

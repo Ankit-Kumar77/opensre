@@ -55,6 +55,7 @@ from core.agent_harness.turns.display_text import (
     strip_plan_snapshots,
 )
 from core.agent_harness.turns.goal_review import (
+    action_outcome,
     build_goal_reviewer,
     tap_executed_tool_names,
     task_plan_blocks_conclusion,
@@ -296,8 +297,13 @@ def _generic_tool_result_counts(result: Any) -> tuple[int, int]:
     executed_count = len(generic_results)
     success_count = sum(
         1
-        for _tool_call, tool_result in generic_results
-        if not getattr(tool_result, "is_error", False)
+        for call, tool_result in generic_results
+        if action_outcome(
+            call.name,
+            getattr(tool_result, "details", None),
+            failed=getattr(tool_result, "is_error", False),
+        )
+        == "completed"
     )
     return executed_count, success_count
 
@@ -465,6 +471,7 @@ def _build_action_agent(
     # so "did the agent reach the goal" is not a meaningful question there.
     goal: Goal | None = None
     executed_tool_names: list[str] = []
+    outcomes: list[str] = []
 
     if bang_command is not None:
         # Explicit `!` shell escape: dispatch the verbatim text as a shell_run call.
@@ -509,6 +516,7 @@ def _build_action_agent(
             llm,
             _goal_review_user_request(message, turn_snapshot),
             executed_tool_names,
+            outcomes=outcomes,
             plan_incomplete=lambda: task_plan_blocks_conclusion(
                 task_plan=getattr(session, "task_plan", None),
                 plan_only=bool(getattr(session, "plan_only_until_authorized", False)),
@@ -523,7 +531,7 @@ def _build_action_agent(
         user_text=message,
     )
     if goal is not None:
-        on_runtime_event = tap_executed_tool_names(on_runtime_event, executed_tool_names)
+        on_runtime_event = tap_executed_tool_names(on_runtime_event, executed_tool_names, outcomes)
 
     config = AgentConfig(
         llm=llm,
