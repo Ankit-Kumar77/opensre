@@ -103,13 +103,31 @@ def add(sources: tuple[str, ...], kind: str, title: str, body: str) -> None:
 @click.option(
     "--confirmed", is_flag=True, help="Only operator-confirmed incidents. Off by default."
 )
+@click.option(
+    "--ranked",
+    is_flag=True,
+    help="Rank distinct word matches and prefer confirmed results on ties. Excludes rejected reports. Off by default.",
+)
+@click.option(
+    "--since-days",
+    type=click.IntRange(1, 3650),
+    help="Only entries created within this many days. All ages by default.",
+)
 @click.option("--limit", type=click.IntRange(1, 50), default=10, show_default=True)
 @click.pass_obj
 def search(
-    sources: tuple[str, ...], query: str, kind: str | None, confirmed: bool, limit: int
+    sources: tuple[str, ...],
+    query: str,
+    kind: str | None,
+    confirmed: bool,
+    limit: int,
+    ranked: bool,
+    since_days: int | None,
 ) -> None:
     """Find literal text or list recent entries when QUERY is omitted."""
-    entries = _store(sources).search(query, kind=kind, confirmed=confirmed, limit=limit)
+    entries = _store(sources).search(
+        query, kind=kind, confirmed=confirmed, limit=limit, ranked=ranked, since_days=since_days
+    )
     if is_json_output():
         click.echo(
             json.dumps(

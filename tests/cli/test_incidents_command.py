@@ -159,3 +159,52 @@ def test_benchmark_counts_failed_runs_and_requires_review(
     assert runner.invoke(incidents.incidents_command, args).exit_code == 0
     manifest.write_text('[{"id":"0","expected":"cause"}]')
     assert runner.invoke(incidents.incidents_command, args).exit_code == 2
+
+
+def test_ranked_search_filters_before_limiting_and_never_exports_notes(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    from surfaces.cli.investigation.storage.database import database
+    from surfaces.cli.investigation.storage.entries import Store
+
+    store = Store(tmp_path)
+
+    def add(title: str, source: str = "kubernetes", tool: str = "kubernetes_list_pods") -> str:
+        return store.add(
+            title=title,
+            kind="incident",
+            origin="investigation",
+            body="private-detail",
+            sources=(source,),
+            tools=(tool,),
+        ).id
+
+    fixed = add("Checkout")
+    store.confirm(fixed, "Queue saturated", "Rollback verified")
+    recent = add("checkout queue")
+    wrong = add("Checkout queue rollback")
+    store.review(wrong, "unsupported")
+    add("Checkout queue rollback", "other")
+    add("Checkout queue rollback", tool="denied")
+    stale = add("Checkout queue rollback")
+    with database(tmp_path, write=True) as conn:
+        conn.execute(
+            "UPDATE entries SET created_utc=? WHERE id=?", ("2000-01-01T00:00:00+00:00", stale)
+        )
+    (tmp_path / "investigation.toml").write_text('allowed_tools=["kubernetes_list_pods"]')
+    base = ["--source", "kubernetes", "search"]
+    cmd = incidents.incidents_command
+    result = runner.invoke(
+        cmd, [*base, "--ranked", "QUEUE checkout", "--since-days", "30", "--limit", "2"]
+    )
+    assert result.exit_code == 0, result.output
+    assert [item["id"] for item in json.loads(result.output)] == [fixed, recent]
+    assert "private-detail" not in result.output and "Rollback verified" not in result.output
+    assert (
+        json.loads(runner.invoke(cmd, [*base, "--ranked", "rollback", "--confirmed"]).output)[0][
+            "id"
+        ]
+        == fixed
+    )
+    assert runner.invoke(cmd, [*base, "--ranked", "..."]).exit_code == 2
+    assert wrong in runner.invoke(cmd, [*base, "checkout queue"]).output

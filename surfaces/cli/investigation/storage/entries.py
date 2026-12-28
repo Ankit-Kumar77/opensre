@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 import json
 import re
 import secrets
@@ -53,6 +54,24 @@ class Entry:
 
     def public(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _terms(text: str) -> set[str]:
+    """Match distinct whole words regardless of order, case or punctuation."""
+    return set(re.findall(r"[^\W_]+", text.casefold()))
+
+
+def _rank(entry: Entry, terms: set[str]) -> tuple[int, bool, bool, int, str, str]:
+    title = _terms(entry.title)
+    words = title | _terms(entry.body) | _terms(entry.cause or "") | _terms(entry.remediation or "")
+    return (
+        len(terms & words),
+        bool(entry.confirmed_utc),
+        entry.origin == "operator" or entry.verdict == "accurate",
+        len(terms & title),
+        entry.created_utc,
+        entry.id,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,24 +155,47 @@ class Store:
         source: str | None = None,
         confirmed: bool = False,
         limit: int = 10,
+        ranked: bool = False,
+        since_days: int | None = None,
     ) -> list[Entry]:
         if not 1 <= limit <= 50 or len(query) > 256:
             raise IncidentError("Use a query of up to 256 characters and a limit of 1 to 50.")
+        if since_days is not None and not 1 <= since_days <= 3650:
+            raise IncidentError("Choose 1 to 3650 days.")
+        cutoff = (datetime.now(UTC) - timedelta(days=since_days)).isoformat() if since_days else ""
+        terms = _terms(query) if ranked else set()
+        if ranked and not terms:
+            raise IncidentError("Ranked search requires at least one word or number.")
         matches = []
         with database(self.home) as conn:
             rows = conn.execute(
                 """SELECT * FROM entries WHERE (? IS NULL OR kind=?)
                 AND (?=0 OR confirmed_utc IS NOT NULL)
+                AND created_utc>=?
                 AND instr(lower(title||char(10)||body||char(10)||coalesce(cause,'')||char(10)||coalesce(remediation,'')),lower(?))>0
                 ORDER BY created_utc DESC,id""",
-                (kind, kind, confirmed, query),
+                (kind, kind, confirmed, cutoff, "" if ranked else query),
             )
-            for row in rows:
-                entry = self._decode(row)
-                if self._allowed(entry) and (not source or source in entry.sources):
-                    matches.append(entry)
-                    if len(matches) == limit:
-                        break
+            permitted = (
+                entry
+                for row in rows
+                if self._allowed(entry := self._decode(row))
+                and (not source or source in entry.sources)
+            )
+            if ranked:
+                scored = (
+                    (_rank(item, terms), item)
+                    for item in permitted
+                    if item.verdict not in ("incorrect", "unsupported")
+                )
+                best = heapq.nlargest(
+                    limit, (pair for pair in scored if pair[0][0]), key=lambda pair: pair[0]
+                )
+                return [item for _, item in best]
+            for item in permitted:
+                matches.append(item)
+                if len(matches) == limit:
+                    break
         return matches
 
     def confirm(self, key: str, cause: str, remediation: str | None) -> Entry:
