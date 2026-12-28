@@ -1,0 +1,216 @@
+# OpenSRE user guide
+
+## Purpose
+
+Use the custom OpenSRE CLI to investigate infrastructure and application incidents, collect evidence, evaluate competing explanations and prepare reports. Conclusions require operator review. Missing, partial or contradictory evidence should remain visible.
+
+The office installation was reported working for RCA. This does not establish validation of every connector, command or production incident type.
+
+## Start and configure
+
+```bash
+source .venv/bin/activate
+opensre
+```
+
+Run /help for installed shell commands. Run opensre --help outside the shell for CLI commands. Shell slash commands and CLI subcommands are different interfaces.
+
+| Command | Purpose |
+| --- | --- |
+| /onboard | Opens the setup wizard to configure the runtime, LLM and selected integrations. Revisit it to replace endpoint details. |
+| /model | Opens the provider/model menu. |
+| /model show | Shows the current provider and selected models. |
+| /model set <provider> [model] | Changes the provider and reasoning model. |
+| /model toolcall set <model> | Selects the active provider's tool-calling model. |
+| /model restore [provider] | Restores that provider's default reasoning model. It does not delete credentials. |
+| /auto off | Requests approval before tool execution. |
+| /trust off | Disables the session trust override. Use with approval controls. |
+| /health | Checks integration and agent health. Can contact services. |
+| /doctor | Diagnoses the runtime environment. |
+| /version | Displays the installed version and runtime. |
+| /exit | Exits the interactive session. |
+
+General chat approval controls are separate from investigation policy. Review /auto and /trust at session start rather than assuming a default.
+
+## Investigate using local tools
+
+Example request in interactive chat:
+
+> Use local kubectl to investigate pods in the payments namespace. Collect readiness, restarts, recent events and relevant logs. Compare healthy and failing pods. Cite evidence and state uncertainty. Ask before making changes.
+
+The shell can run local commands subject to permission controls. It uses the EC2 user's tools, environment and access. Kubernetes integration setup is optional for this local path. Shell capabilities can perform changes when authorised, so connector read-only guarantees do not apply to arbitrary shell commands.
+
+## Investigate using configured connectors
+
+Run these from the Linux terminal.
+
+```bash
+opensre integrations list
+opensre integrations verify kubernetes
+opensre investigate --list-sources
+opensre investigate --source kubernetes --minutes 30 --max-reads 6 --confirm-reads "Why are checkout pods restarting?"
+```
+
+Add relevant sources explicitly. Multiple configured instances require the exact service:instance selector displayed by the preview.
+
+```bash
+opensre --json investigate --source kubernetes --source victoriametrics --max-reads 8 "Investigate checkout latency and pod health." > investigation.json
+```
+
+Use the JSON form for automation only when its read-confirmation policy permits noninteractive execution. Interactive approval cannot be answered by a background process.
+
+## Investigation controls
+
+| Option | Purpose |
+| --- | --- |
+| --source SERVICE | Restricts the run to selected sources. Repeat for multiple sources. |
+| --exclude-source SERVICE | Excludes a source. |
+| --tool NAME | Restricts diagnostic tools. Repeat as needed. |
+| --minutes N | Sets the incident lookback ending now. Default is 30 minutes, bounded by policy. |
+| --max-reads N | Caps diagnostic attempts. Default policy limit is 16. |
+| --confirm-reads | Requests approval for diagnostic reads. |
+| --list-sources | Previews permitted sources and tools without diagnostic reads or model calls. |
+| --report FILE.md | Writes a new Markdown handoff. |
+| --no-dependency-map | Disables dependency mapping for the run. |
+| --dependency-focus ID | Focuses the map on an exact resource ID already in selected scope. |
+| --correlate-within SECONDS | Limits automatic evidence time-gap matching. |
+| --remember TITLE | Saves a local incident summary. |
+| --recall ID | Explicitly supplies selected saved context to the model. |
+| --interactive or -i | Starts a scoped follow-up investigation session. |
+
+The local investigation.toml policy can restrict sources, tools, reads, elapsed time and consecutive source failures. Inspect docs/custom-investigations.mdx before setting policy. These controls do not automatically restrict general shell chat.
+
+## Follow-up sessions and reports
+
+```bash
+opensre investigate -i --source kubernetes --minutes 30 --max-reads 6 --confirm-reads
+```
+
+Use /scope to inspect scope, /compare for comparisons, /report incident.md for a handoff and /exit to finish. These commands belong to the scoped investigation session and may differ from general chat commands.
+
+Reports can include observations, evidence references, hypotheses, uncertainty, timeline, dependency links, impact indicators and remediation recommendations. A temporal association or dependency edge alone does not prove causation.
+
+## Historical metrics and recovery
+
+```bash
+opensre investigate --source victoriametrics --history-only --minutes 60 --history-query 'avg(checkout_cpu_usage_ratio)' --compare day --compare week
+```
+
+Replace the example metric with one actually present in the backend. Historical reads are opt-in. --memory checks a gauge for sustained growth. --capacity-limit sets an upper threshold. --change-at compares before and after an explicit timestamp. --slo-target evaluates a success fraction against a percentage target. Missing samples or incomplete windows limit conclusions. History-only analysis does not need a model.
+
+## Incident memory, knowledge and accuracy review
+
+```bash
+opensre investigate --source kubernetes --remember "Checkout readiness incident" "Investigate checkout readiness."
+opensre incidents search "checkout"
+opensre incidents show ENTRY_ID
+opensre incidents confirm ENTRY_ID --cause "Operator-verified cause" --remediation "Verified remediation"
+opensre incidents --source kubernetes add --kind runbook --title "Readiness checks" --body "Compare probe configuration with the last working release."
+opensre investigate --source kubernetes --recall ENTRY_ID "Check whether the earlier failure pattern has returned."
+opensre incidents review ENTRY_ID --verdict incorrect
+opensre --json incidents quality
+```
+
+Saved notes do not establish the cause of a new incident. Recall is explicit. Reviewed benchmark cases can evaluate RCA quality through opensre incidents benchmark. Use its --help for the required case format. Retention is controlled through opensre incidents prune and must follow the team's retention policy.
+
+## Automatic investigations
+
+An opt-in Alertmanager watcher can admit matching alerts, restrict sources and tools, investigate and store results. A listener token, network access controls and an explicitly configured running process are required.
+
+```bash
+opensre incidents --source kubernetes watch --match cluster=staging --match severity=critical --tool kubernetes_list_pods --tool kubernetes_get_events --port 9099 --check
+```
+
+--check validates configuration rather than establishing a continuously running deployment. Follow docs/custom-investigations.mdx for listener authentication, delivery, retry and optional notifications. Do not enable automatic production investigations before testing known incidents and healthy controls.
+
+## Replace a custom LLM endpoint
+
+Run /onboard again and supply the replacement endpoint and model. Verify /model show afterwards. Switching configuration is distinct from deleting saved credentials. From the terminal, opensre auth logout custom-openai removes the saved custom provider key, but does not remove its endpoint/model values. Complete removal also requires clearing CUSTOM_OPENAI_BASE_URL, CUSTOM_OPENAI_MODEL, CUSTOM_OPENAI_REASONING_MODEL, CUSTOM_OPENAI_CLASSIFICATION_MODEL and CUSTOM_OPENAI_TOOLCALL_MODEL from the active environment configuration and selection metadata from the setup store. Check service environment overrides before restarting.
+
+Print configuration paths without printing credentials:
+
+```bash
+python - <<'PY'
+from config.local_env import get_project_env_path
+from config.setup_store import get_store_path
+print("Environment file", get_project_env_path())
+print("Setup store", get_store_path())
+PY
+```
+
+## General shell command reference
+
+The table below is extracted from the installed branch's command definitions. Commands backed by external services or optional facilities require their own setup. A catalog entry is not evidence that the office deployment has enabled it. Use /help <command> for current argument details.
+
+| Command | Purpose | Usage examples |
+| --- | --- | --- |
+| /? | Shortcut for /help. |  |
+| /alerts | Show alert listener status. |  |
+| /auth | Log in to LLM providers and inspect local auth state. | `/auth`, `/auth status`, `/auth login deepseek`, `/auth logout deepseek` |
+| /auto | Set tool-approval autonomy: off, low, med, or high. | `/auto`, `/auto med`, `/auto high` |
+| /cancel | Cancel a running task by id. | `/cancel <task_id>` |
+| /choose | Open the pending interactive selection menu queued by the agent. | `/choose` |
+| /clear | Clear the screen and re-render the banner. |  |
+| /compact | Compact the current session context into a replayable summary entry. | `/compact` |
+| /config | Show or edit local OpenSRE config. | `/config show`, `/config set <key> <value>` |
+| /context | Show accumulated infra context. |  |
+| /cost | Show token usage and session cost. |  |
+| /cron | Manage cron-driven scheduled deliveries. | `/cron list`, `/cron add --name <name>`, `/cron remove <id>`, `/cron run <id>`, `/cron logs <id>` |
+| /debug | run targeted runtime diagnostics |  |
+| /demo | Pick a guided demo that runs on real repositories from this machine. | `/demo` |
+| /doctor | Run full environment diagnostic. |  |
+| /effort | Set REPL reasoning effort. | `/effort <low\|medium\|high\|xhigh\|max>` |
+| /exit | Exit the interactive shell. |  |
+| /fleet | Show and manage registered local AI agents. | `/fleet`, `/fleet budget`, `/fleet bus`, `/fleet claim`, `/fleet conflicts`, `/fleet kill`, `/fleet release`, `/fleet trace`, `/fleet wait`, `/fleet graph` |
+| /goal | Show, set, pause, resume, edit, or clear the multi-step goal. | `/goal`, `/goal show`, `/goal set [--max-turns N] <condition>`, `/goal pause`, `/goal resume`, `/goal edit <condition>`, `/goal clear` |
+| /guardrails | Manage sensitive information guardrail rules. | `/guardrails audit`, `/guardrails init`, `/guardrails rules`, `/guardrails test` |
+| /health | Show integration and agent health. |  |
+| /help | Show available commands. | `/help`, `/help <command>`, `/help <category>` |
+| /history | Manage command history. | `/history`, `/history clear`, `/history off`, `/history on`, `/history retention <N>` |
+| /integrations | Manage integrations. | `/integrations`, `/integrations list`, `/integrations verify`, `/integrations verify <service>`, `/integrations show <service>` |
+| /login | Shortcut for LLM provider login. | `/login`, `/login chatgpt`, `/login claude`, `/login deepseek` |
+| /loops | List, create, run, and debug recurring prompt loops. |  |
+| /mcp | Manage MCP servers. | `/mcp`, `/mcp list`, `/mcp connect`, `/mcp disconnect` |
+| /memory | List and manage the agent's long-term memory. | `/memory`, `/memory show <name>`, `/memory forget <name>`, `/memory path` |
+| /messaging | Manage messaging security and identities. | `/messaging pair`, `/messaging allow`, `/messaging revoke`, `/messaging status` |
+| /model | Show or change active LLM settings. | `/model`, `/model show`, `/model set <provider> [model] [--toolcall-model <model>]`, `/model restore [provider]`, `/model toolcall set <model>` |
+| /new | Start a new session while keeping the current conversation context. |  |
+| /onboard | Run the interactive onboarding wizard. | `/onboard`, `/onboard local_llm` |
+| /posthog | Schedule and run automated PostHog per-metric summary reports. | `/posthog report run`, `/posthog report schedule list`, `/posthog report schedule add`, `/posthog report schedule run <id>`, `/posthog report schedule remove <id>` |
+| /privacy | Show history persistence, redaction status, and threat model. |  |
+| /quit | Alias for /exit. |  |
+| /remote | Connect to and trigger a remote deployed agent. | `/remote health`, `/remote ops`, `/remote pull`, `/remote trigger` |
+| /remote-sync | Mirror your sessions and memory to your own object store. |  |
+| /resume | Resume a previous session by restoring its conversation context. | `/resume <session-id-prefix>`, `/resume <session-id-prefix>:<entry-id-prefix>` |
+| /sentry | Schedule and run automated Sentry morning digests or uptime watches. | `/sentry digest run`, `/sentry digest schedule list`, `/sentry digest schedule add`, `/sentry digest schedule run <id>`, `/sentry digest schedule remove <id>`, `/sentry uptime check`, `/sentry uptime watch list`, `/sentry uptime watch add`, `/sentry uptime watch run <id>`, `/sentry uptime watch remove <id>` |
+| /sessions | List recent REPL sessions. | `/sessions` |
+| /setup | Configure your LLM provider and model, then open the shell. | `/setup` |
+| /status | Show session status. |  |
+| /stop | Show how to stop in-flight turns and background tasks. |  |
+| /tasks | List recent and in-flight shell tasks. | `/tasks` |
+| /theme | Choose and persist the interactive shell color theme. | `/theme`, `/theme <name>` |
+| /tools | List registered tools. | `/tools`, `/tools list` |
+| /trust | Manage trust mode. | `/trust`, `/trust on`, `/trust off` |
+| /uninstall | Show how this checkout protects local data. |  |
+| /update | Show how to manage updates for this checkout. |  |
+| /verbose | Manage verbose logging. | `/verbose`, `/verbose on`, `/verbose off` |
+| /verify | Verify configured integration connectivity. | `/verify`, `/verify <service>` |
+| /version | Print version, Python, and OS info. |  |
+| /work | List and manage durable human work items. | `/work`, `/work list [open\|active\|blocked\|deferred\|completed\|all] [project]`, `/work add <title> [--project <name>] [--priority <low\|normal\|high\|urgent>]`, `/work done <id-or-title> [more...]`, `/work next [project]`, `/work path` |
+
+## Practical incident workflow
+
+1. Confirm the environment, cluster, namespace and time window.
+2. Preview sources and verify only the required connections.
+3. Start with a bounded read-only investigation.
+4. Review tool approvals and evidence quality.
+5. Ask for competing causes, counterevidence and missing checks.
+6. Review impact and recommendations with the incident owner.
+7. Export the report, apply approved remediation separately, then verify recovery.
+8. Confirm or correct the saved incident outcome for future evaluation.
+
+## Troubleshooting and limits
+
+A source-selection error occurs before a diagnostic read. Verify the exact selector and policy. Repeated Thinking displays can be stale terminal redraws, while a long model request is a separate problem. Updated shell builds erase the live prompt on resize and show prolonged model waits.
+
+A successful smoke test is not a production accuracy guarantee. Earlier Windows validation included unrelated failures and stalled tests. Repeat relevant acceptance checks on the deployed Linux revision and retain the results. The project API/worker integration remains future work.
