@@ -11,6 +11,49 @@ import click
 from surfaces.cli.investigation.evidence import clean
 
 
+def _dependency_notes(graph: dict[str, Any]) -> list[str]:
+    """Keep the handoff bounded and put the selected paths before other edges."""
+    notes = [
+        "Configured or observed relationships indicate possible exposure. Verify live impact separately."
+    ]
+    priority: set[str] = set()
+    focus = graph.get("focus")
+    if focus:
+        notes.append(
+            f"Focus  {focus['node']}"
+            if focus["found"]
+            else f"Focus absent from evidence  {focus['node']}"
+        )
+        for field, title in (("dependencies", "Depends on"), ("dependents", "Possible dependent")):
+            for path in focus[field][:6]:
+                priority.update(path["edges"])
+                notes.append(f"{title}  {path['node']} via {', '.join(path['edges'])}")
+    for sample in graph["readiness"][:5]:
+        notes.append(
+            f"[{sample['snapshot']}]  {sample['service']}  {len(sample['ready'])} ready, {len(sample['not_ready'])} not ready, {len(sample['unknown'])} unknown"
+        )
+        for route in sample["possible_ingresses"]:
+            priority.add(route["edge"])
+            notes.append(f"Check route  {route['ingress']} via {route['edge']}")
+    edges = graph["edges"]
+    shown = [edge for edge in edges if edge["id"] in priority]
+    shown.extend([edge for edge in edges if edge["id"] not in priority][: max(0, 12 - len(shown))])
+    for edge in shown:
+        refs = " ".join(f"[{ref}]" for ref in edge["evidence"])
+        notes.append(f"[{edge['id']}]  {edge['from']} {edge['relation']} {edge['to']}  {refs}")
+    if graph["partial_evidence"]:
+        notes.append("Partial evidence  " + ", ".join(graph["partial_evidence"]))
+    if graph["truncated"]:
+        notes.append("Graph limit reached. Relationships may be missing.")
+    if (
+        len(shown) < len(edges)
+        or len(graph["readiness"]) > 5
+        or (focus and any(len(focus[k]) > 6 for k in ("dependencies", "dependents")))
+    ):
+        notes.append("Summary shortened. See JSON for all retained relationships.")
+    return notes
+
+
 def markdown(report: dict[str, Any]) -> str:
     """Only project report fields. Render external text as inert indented code."""
     lines = [
@@ -57,6 +100,10 @@ def markdown(report: dict[str, Any]) -> str:
             section(title)
             note(assessment[key])
     timeline = report["timeline"]
+    graph = report.get("dependency_map")
+    if graph and (graph["edges"] or graph.get("focus") or graph["partial_evidence"]):
+        section("Infrastructure dependencies")
+        note("\n".join(_dependency_notes(graph)))
     section("Observed events")
     if not timeline["events"]:
         note("No timestamped observations in the window.")

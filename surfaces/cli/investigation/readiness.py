@@ -40,11 +40,14 @@ def comparisons(
 ) -> list[dict[str, Any]]:
     """Only report observed non-ready peers. Callers are potential impact paths."""
     groups: dict[tuple[str, str], dict[str, Any]] = {}
+    routes: dict[str, list[dict[str, str]]] = {}
     calls: dict[str, list[dict[str, Any]]] = {}
     bindings: dict[str, list[dict[str, Any]]] = {}
     for edge in edges:
         if any(ref in partial for ref in edge["evidence"]):
             continue
+        if edge["relation"] == "routes_to":
+            routes.setdefault(edge["to"], []).append({"ingress": edge["from"], "edge": edge["id"]})
         if edge["relation"] == "calls":
             calls.setdefault(edge["to"], []).append(edge)
         if edge["relation"] == "operator_binding":
@@ -83,5 +86,6 @@ def comparisons(
             for call in calls.get(trace, []):
                 paths.append({"caller": call["from"], "edges": [call["id"], binding["id"]]})
         group["possible_callers"] = paths[:5]
+        group["possible_ingresses"] = routes.get(service, [])[:5]
         output.append(group)
     return output[:12]

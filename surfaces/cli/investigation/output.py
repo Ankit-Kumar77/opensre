@@ -200,6 +200,8 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
             click.echo(
                 f"Readiness sample [{group['snapshot']}] / {group['service']} / {len(group['ready'])} ready / {len(group['not_ready'])} not ready / {len(group['unknown'])} unknown"
             )
+            for route in group["possible_ingresses"]:
+                click.echo(f"  Verify route impact / {route['ingress']} / {route['edge']}")
             for path in group["possible_callers"]:
                 click.echo(f"  Check caller impact / {path['caller']} / {', '.join(path['edges'])}")
     if report.get("hypotheses"):

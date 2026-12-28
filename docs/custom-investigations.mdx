@@ -757,6 +757,8 @@ In `--json` output, `timeline.events` lists observed events in UTC. Each event h
 
 Allow `kubernetes_list_services` and `kubernetes_list_pods` with dependency mapping enabled. Ask the agent to compare ready and non-ready pods for a service. Each result in `dependency_map.readiness` groups pods from one observed snapshot by service selector, namespace and source. Only groups containing a pod explicitly marked `Ready=False` appear. Missing or ambiguous readiness stays unknown. The sample may cover a subset of replicas. No group does not establish health.
 
+Include `kubernetes_list_ingresses` to see up to five routes per affected Service in `possible_ingresses`. Each route points to a dependency edge. A full 50-item Ingress page is treated as partial. Partial routes do not contribute to readiness samples. The scoped projection omits hostnames, paths, addresses and TLS configuration.
+
 Inspect `selectors` for the matching dependency edge IDs. With an explicit service binding and observed trace calls, `possible_callers` lists up to five direct callers to check for impact. Configured correlation domains must match. Check caller error rates or latency independently before attributing an outage to a dependency. Results omit partial edges and truncated graphs and show up to twelve groups. The comparison itself makes no additional reads.
 
 ### Map infrastructure dependencies
@@ -782,6 +784,7 @@ Each `D` edge identifies both endpoints, the relationship and its `E` evidence r
 
 | Relationship | Evidence and interpretation |
 | --- | --- |
+| `routes_to` | Ingress HTTP rule references a Service also seen in the same Kubernetes source and namespace. Default backends and non-Service backends are outside this view. |
 | `selects` | Kubernetes Service and pod list results from the same source and namespace. All terms of a nonempty selector match. This does not show readiness, endpoints or traffic. |
 | `runs_on` | A listed pod names its assigned node. |
 | `owned_by` | A pod description names its owner. A ReplicaSet name does not establish the Deployment name. |

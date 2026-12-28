@@ -88,6 +88,19 @@ Use the JSON form for automation only when its read-confirmation policy permits 
 
 The local investigation.toml policy can restrict sources, tools, reads, elapsed time and consecutive source failures. Inspect docs/custom-investigations.mdx before setting policy. These controls do not automatically restrict general shell chat.
 
+### Trace a Kubernetes request path
+
+Use the configured Kubernetes namespace. The operator needs list access to Ingresses, Services and pods. Review the source and tool names with `opensre investigate --list-sources`.
+
+```bash
+opensre investigate --source kubernetes --confirm-reads --max-reads 3 \
+  --tool kubernetes_list_ingresses --tool kubernetes_list_services \
+  --tool kubernetes_list_pods --report routes.md \
+  "Map Ingress routes through Services to pods and nodes. Identify non-ready pods."
+```
+
+The model chooses the reads within that scope. The map joins HTTP rule backends to observed Services in the same source and namespace. Default backends are outside this view. Use `--dependency-focus` with an exact node ID to inspect paths up to three hops. Follow D references to relationships and E references to evidence in the Markdown handoff. A route indicates possible exposure. Check request errors or latency to verify user impact.
+
 ## Follow-up sessions and reports
 
 ```bash

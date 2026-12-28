@@ -58,6 +58,7 @@ def test_scoped_map_in_agent_loop(
                     "namespace": "prod",
                     "name": "cart-0",
                     "node_name": "host-1",
+                    "conditions": [{"type": "Ready", "status": "False"}],
                     "labels": {"app": "cart", "role": "api", "token": "private"},
                 }
             ],
@@ -121,7 +122,17 @@ def test_scoped_map_in_agent_loop(
     assert "private" not in str(result)
     graph = result["dependency_map"]
     if mode == "ingress":
+        from surfaces.cli.investigation.report import markdown
+
         assert calls == ["services", "pods", "ingresses"]
+        route = {"ingress": "kubernetes/prod/ingress/edge", "edge": "D3"}
+        assert graph["readiness"][0]["possible_ingresses"] == [route]
+        render_report(result, 15)
+        assert "Verify route impact" in capsys.readouterr().out
+        handoff = markdown(result)
+        assert "routes_to kubernetes/prod/service/frontend  [E3] [E1]" in handoff
+        assert "1 not ready" in handoff and "private" not in handoff
+        assert "via D1, D2, D3" in handoff
         assert graph["focus"]["dependents"][-1] == {
             "node": "kubernetes/prod/ingress/edge",
             "edges": ["D1", "D2", "D3"],
@@ -459,6 +470,13 @@ def test_readiness_samples_and_possible_callers(restricted: bool) -> None:
         [] if restricted else ["tempo/-/service/checkout"]
     )
     add("kubernetes_list_pods", "E5", {"pods": [{**pods[1], "name": "new"}]}, "partial")
+    add(
+        "kubernetes_list_ingresses",
+        "E6",
+        {"ingresses": [{"name": "edge", "namespace": "blue", "backends": ["cart"]}]},
+        "partial",
+    )
+    assert not sample["possible_ingresses"]
     assert mapping.report()["readiness"] == [sample]
 
 

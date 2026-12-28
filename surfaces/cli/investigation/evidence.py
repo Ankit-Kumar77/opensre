@@ -357,6 +357,7 @@ class EvidenceLedger:
                             "ready_count": len(group["ready"]),
                             "not_ready_count": len(group["not_ready"]),
                             "unknown_count": len(group["unknown"]),
+                            "possible_ingresses": group["possible_ingresses"][:2],
                             "possible_callers": group["possible_callers"][:2],
                         }
                         for group in peers[:3]
