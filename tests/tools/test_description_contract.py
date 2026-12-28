@@ -61,7 +61,6 @@ _MIN_REGISTRY_SIZE = 265
 #: issue #5498; rewriting descriptions is out of scope for that issue.
 _DESCRIPTION_CONTRACT_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "cli_exec",
         "code_implement",
         "fix_sentry_issue_start",
         "get_dagster_run_logs",
@@ -90,7 +89,6 @@ _DESCRIPTION_CONTRACT_ALLOWLIST: frozenset[str] = frozenset(
         "memory_recall",
         "redeploy_railway_service",
         "replay_slack_thread_locally",
-        "shell_run",
         "skill_view",
         "slash_invoke",
         "task_cancel",

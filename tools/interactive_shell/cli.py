@@ -90,6 +90,7 @@ class OpensreRunResult:
     outcome: OpensreRunOutcome
     attempted: bool
     display_command: str | None = None
+    succeeded: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -312,7 +313,7 @@ def _run_foreground_via_presenter(
     *,
     argv_list: list[str],
     display_command: str,
-) -> None:
+) -> bool:
     presenter.print_bold_command(display_command)
     result = run_foreground_cli(argv_list, timeout_seconds=SHELL_COMMAND_TIMEOUT_SECONDS)
     if result.start_failed:
@@ -323,7 +324,7 @@ def _run_foreground_via_presenter(
             )
             presenter.print_error(f"failed to start: {result.start_error}")
         presenter.session.record("cli_command", display_command, ok=False)
-        return
+        return False
     presenter.print_command_output(result.stdout)
     presenter.print_command_output(result.stderr, style=_ERROR_STYLE)
     if result.timed_out:
@@ -331,11 +332,12 @@ def _run_foreground_via_presenter(
             f"[error]command timed out after {SHELL_COMMAND_TIMEOUT_SECONDS} seconds[/]"
         )
         presenter.session.record("cli_command", display_command, ok=False)
-        return
+        return False
     ok = result.exit_code == 0
     if not ok:
         presenter.print(f"[error]command failed (exit {result.exit_code}):[/]")
     presenter.session.record("cli_command", display_command, ok=ok)
+    return ok
 
 
 def _run_streaming_via_presenter(
@@ -343,7 +345,7 @@ def _run_streaming_via_presenter(
     *,
     argv_list: list[str],
     display_command: str,
-) -> None:
+) -> bool:
     presenter.print_bold_command(display_command)
     try:
         proc = spawn_streaming_cli(argv_list)
@@ -354,7 +356,7 @@ def _run_streaming_via_presenter(
         )
         presenter.print_error(f"failed to start: {exc}")
         presenter.session.record("cli_command", display_command, ok=False)
-        return
+        return False
     if proc.stdout is not None:
         for line in proc.stdout:
             presenter.print_command_output(line)
@@ -363,6 +365,7 @@ def _run_streaming_via_presenter(
     if not ok:
         presenter.print(f"[error]command failed (exit {code}):[/]")
     presenter.session.record("cli_command", display_command, ok=ok)
+    return ok
 
 
 def run_opensre_cli_command_result(
@@ -418,19 +421,20 @@ def run_opensre_cli_command_result(
         ToolExecutionMode.FOREGROUND_STREAMING,
     }:
         if execution_plan.execution_mode is ToolExecutionMode.FOREGROUND_STREAMING:
-            _run_streaming_via_presenter(
+            succeeded = _run_streaming_via_presenter(
                 presenter,
                 argv_list=argv_list,
                 display_command=display_command,
             )
         else:
-            _run_foreground_via_presenter(
+            succeeded = _run_foreground_via_presenter(
                 presenter,
                 argv_list=argv_list,
                 display_command=display_command,
             )
         return OpensreRunResult(
             outcome=OpensreRunOutcome.EXECUTED_FOREGROUND,
+            succeeded=succeeded,
             attempted=True,
             display_command=display_command,
         )

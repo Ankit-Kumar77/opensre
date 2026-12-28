@@ -54,7 +54,9 @@ def run_shell(*, command: str, context: Any, quiet: bool = False) -> dict[str, A
 shell_run_tool = RegisteredTool(
     name="shell_run",
     description=(
-        "Run a local shell command on this machine. Use for read-only inspection, "
+        "Run a local shell command on this machine. For pod investigations via local Kubernetes access, "
+        "use kubectl get pods in the requested namespace or current context, then inspect unhealthy pods "
+        "with kubectl describe, logs and events as needed. Check permissions and scope. Use for read-only inspection, "
         "controlled operational steps, and user-requested local workflows — including "
         "creating files or scripts and executing multi-step sequences, one shell_run call "
         "per step when a step consumes the previous step's output. When the user asks for "
@@ -92,6 +94,9 @@ shell_run_tool = RegisteredTool(
         },
         required=("command",),
     ),
+    use_cases=[
+        "Inspect local infrastructure with installed commands such as kubectl get pods when the user has authorized that scope."
+    ],
     source="interactive_shell",
     surfaces=(ToolSurface.ACTION,),
     side_effect_level=SideEffectLevel.MUTATING,
