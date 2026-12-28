@@ -9,6 +9,20 @@ from typing import Any
 import click
 
 
+def agreement_note(history: dict[str, Any]) -> str:
+    """Summarize both baseline comparisons with their run-local evidence IDs."""
+    agreement = history["baseline_agreement"]
+    ids = [
+        history["current"]["evidence"],
+        *[row["evidence"] for row in history["comparisons"] if "level" in row],
+    ]
+    refs = " ".join(f"[{key}]" for key in ids)
+    label = agreement["status"].replace("_", " ")
+    if "direction" in agreement:
+        label += f" {agreement['direction']} / {agreement['samples']} samples spanning {agreement['span_seconds']}s"
+    return f"Day and week at window end / {label} / {refs}"
+
+
 def render_history(history: dict[str, Any]) -> None:
     width = max(32, shutil.get_terminal_size().columns)
 
@@ -56,6 +70,8 @@ def render_history(history: dict[str, Any]) -> None:
                 )
             else:
                 line("Latest sample is inside the baseline band.")
+    if "baseline_agreement" in history:
+        line(agreement_note(history))
     if change := current.get("change"):
         line(f"Change time / {change['at_utc']}")
         if "delta" in change:

@@ -73,6 +73,7 @@ def test_fixed_windows_ledger_and_confirmation(requests_made: list[int], tmp_pat
     assert history["status"] == "partial" and history["current"]["memory"]["possible_leak"]
     assert history["current"]["capacity"]["hours_remaining"] == pytest.approx(70 / 60)
     day, week = history["comparisons"]
+    assert history["baseline_agreement"] == {"status": "insufficient"}
     assert day["status"] == "denied" and week["level"] == "high" and week["evidence"] == "E2"
     assert report["evidence"][1]["timing"] == "baseline"
     assert {e["evidence"] for e in report["timeline"]["events"]} == {"E1"}
@@ -296,3 +297,53 @@ def test_negative_usage_baseline_is_not_a_capacity_reference(
     assert history["status"] == "partial" and len(requests_made) == 2
     assert history["comparisons"][0]["status"] == "invalid_usage"
     assert "level" not in history["comparisons"][0]
+
+
+@pytest.mark.parametrize(
+    ("last", "weekly", "expected"),
+    [(3, 90, "sustained"), (1, 90, "short"), (3, 180, "mixed"), (0, 100, "within_both_bands")],
+)
+def test_daily_and_weekly_comparisons_share_only_the_observed_tail(
+    requests_made: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    last: int,
+    weekly: int,
+    expected: str,
+) -> None:
+    from surfaces.cli.investigation.report import markdown
+
+    original = MetricsEndpoint.fetch
+
+    def fetch(endpoint: MetricsEndpoint, path: str, params: dict[str, str] | None = None) -> bytes:
+        response = json.loads(original(endpoint, path, params))
+        rows = response["data"]["result"][0]["values"]
+        for i, row in enumerate(rows):
+            row[1] = str(
+                weekly
+                if len(requests_made) == 3
+                else 140
+                if len(requests_made) == 1 and i >= len(rows) - last
+                else 100
+            )
+        return json.dumps(response).encode()
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    report = service.investigate(
+        "",
+        30,
+        CATALOG,
+        options=Options(max_reads=3, history=HistoryOptions(QUERY, ("day", "week"), only=True)),
+    )
+    history = report["history"]
+    assert len(requests_made) == report["reads_used"] == 3
+    agreement = history["baseline_agreement"]
+    assert agreement["status"] == expected
+    if expected in {"sustained", "short"}:
+        assert agreement["samples"] == last and agreement["span_seconds"] == (last - 1) * 60
+        assert agreement["direction"] == "high"
+    render_history(history)
+    assert expected.replace("_", " ") in capsys.readouterr().out
+    handoff = markdown(report)
+    assert "[E1] [E2] [E3]" in handoff and "Historical metric context" in handoff
+    assert "private" not in handoff and "internal-job" not in handoff

@@ -129,6 +129,10 @@ In scoped investigations, read the evidence IDs beside the probable cause. Each 
 opensre investigate --source victoriametrics --history-only --minutes 60 --history-query 'avg(checkout_cpu_usage_ratio)' --compare day --compare week
 ```
 
+Each comparison reports the longest deviation and any deviation still present at the end of the window. Three or more consecutive samples above the band or below it count as sustained. A return inside the band or a direction change ends the sequence. Duration spans the first to last observed sample, so a single spike spans zero seconds.
+
+With both `--compare day` and `--compare week`, `history.baseline_agreement` describes the latest samples common to both comparisons. `mixed` means the two windows disagree on direction or only one sees a deviation. `insufficient` means one or both comparisons could not be validated. A sustained deviation can coexist with a normal median. Check actual user impact before drawing conclusions. No extra reads are required.
+
 Replace the example metric with one actually present in the backend. Historical reads are opt-in. --memory checks a gauge for sustained growth. --capacity-limit sets an upper threshold. --change-at compares before and after an explicit timestamp. --slo-target evaluates a success fraction against a percentage target. Missing samples or incomplete windows limit conclusions. History-only analysis does not need a model.
 
 ## Incident memory, knowledge and accuracy review

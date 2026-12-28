@@ -9,6 +9,7 @@ from typing import Any
 import click
 
 from surfaces.cli.investigation.evidence import clean
+from surfaces.cli.investigation.history_output import agreement_note
 
 
 def _dependency_notes(graph: dict[str, Any]) -> list[str]:
@@ -121,7 +122,36 @@ def markdown(report: dict[str, Any]) -> str:
     section("Verification")
     note(assessment.get("verification", "No cited verification available."))
     if report.get("history"):
-        current = report["history"]["current"]
+        history = report["history"]
+        current = history["current"]
+        section("Historical metric context")
+        if "trend" in current:
+            note(
+                f"[{current['evidence']}]  Current median {current['median']:.6g}  Latest {current['last']:.6g}  Sample interval {current['step_seconds']}s"
+            )
+        else:
+            note(f"Current window  {current['status']}")
+        for row in history["comparisons"]:
+            ref = f"[{row['evidence']}] " if "evidence" in row else ""
+            title = f"{ref}Previous {row['period']}"
+            if "level" not in row:
+                note(f"{title}  {row['status']}")
+                continue
+            tail = row["excursions"]["at_end"]
+            latest = (
+                "inside band"
+                if not tail
+                else f"{tail['direction']} for {tail['samples']} samples spanning {tail['span_seconds']}s"
+            )
+            note(
+                f"{title}  Baseline median {row['baseline_median']:.6g}  Current median {row['level']}  Latest {latest}"
+            )
+        if "baseline_agreement" in history:
+            note(agreement_note(history))
+        if history["comparisons"]:
+            note(
+                "Historical differences provide context only. Verify incident impact independently."
+            )
         check = current.get("change", {}).get("verification")
         if check:
             note(

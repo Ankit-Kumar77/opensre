@@ -168,6 +168,24 @@ def _baselines(
     return results
 
 
+def _agreement(comparisons: list[dict[str, Any]]) -> dict[str, Any]:
+    """Require both approved, matching windows and measure only their common tail."""
+    if any("excursions" not in item for item in comparisons):
+        return {"status": "insufficient"}
+    tails = [item["excursions"]["at_end"] for item in comparisons]
+    directions = {tail["direction"] if tail else "within_band" for tail in tails}
+    if len(directions) > 1:
+        return {"status": "mixed"}
+    if not tails[0]:
+        return {"status": "within_both_bands"}
+    return {
+        "status": "sustained" if all(tail["sustained"] for tail in tails) else "short",
+        "direction": tails[0]["direction"],
+        "samples": min(tail["samples"] for tail in tails),
+        "span_seconds": min(tail["span_seconds"] for tail in tails),
+    }
+
+
 def analyze(
     options: HistoryOptions,
     scope: Scope,
@@ -228,4 +246,6 @@ def analyze(
             info["baseline"] = baseline.summary(memory=options.memory, slo=options.slo_target)
             continue
         result["status"] = "partial"
+    if len(comparisons) == 2:
+        result["baseline_agreement"] = _agreement(comparisons)
     return result
