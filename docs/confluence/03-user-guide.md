@@ -98,6 +98,12 @@ Use /scope to inspect scope, /compare for comparisons, /report incident.md for a
 
 Reports can include observations, evidence references, hypotheses, uncertainty, timeline, dependency links, impact indicators and remediation recommendations. A temporal association or dependency edge alone does not prove causation.
 
+### Reviewing an investigation
+
+In chat, a catalog search alone cannot satisfy the tool evidence requirement for a session goal. The goal reviewer receives outcome labels for failed, pending and completed calls. It can ask for a correction within the existing review limit.
+
+In scoped investigations, read the evidence IDs beside the probable cause. Each basis observation must be complete and come from a tool other than the proposed test tool. Each confirming or refuting check must cite complete, fresh observations from that test tool. Partial reads can still inform the summary. If a check is unverified, review the reported gap and narrow the next read before acting. These checks validate citation provenance. An engineer still needs to assess whether the data supports the explanation.
+
 ## Historical metrics and recovery
 
 ```bash

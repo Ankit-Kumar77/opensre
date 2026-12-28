@@ -249,6 +249,8 @@ class EvidenceLedger:
             not result.is_error
             and isinstance(raw, dict)
             and not raw.get("error")
+            and not raw.get("cancelled")
+            and raw.get("ok", True)
             and raw.get("available", True)
             and raw.get("success", True)
         ):

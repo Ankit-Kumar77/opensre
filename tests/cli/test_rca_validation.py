@@ -190,3 +190,54 @@ def test_conflicting_rival_prevents_promotion() -> None:
     )
     assert [row["status"] for row in rows] == ["supported", "conflicting"]
     assert probable_cause(rows) is None
+
+
+@pytest.mark.parametrize(
+    ("tool", "status", "gap"),
+    [
+        ("metrics", "partial", "partial_evidence"),
+        ("logs", "observed", "fresh_test_required"),
+    ],
+)
+@pytest.mark.parametrize("side", ["support", "against"])
+def test_one_valid_read_cannot_legitimize_mixed_citations(
+    tool: str, status: str, gap: str, side: str
+) -> None:
+    ledger = EvidenceLedger()
+    ledger.records.append({"id": "E1", "tool": "logs", "status": "observed"})
+    review = Review(ledger, {"logs", "metrics"})
+    proposal = {
+        "claim": "Queue saturated",
+        "prediction": "Queue full",
+        "test_tool": "metrics",
+        "basis": ["E1"],
+    }
+    draft = GoalObservation(json.dumps({"hypotheses": [proposal]}), 1, 1, 8)
+    assert not review.verify(draft)
+    review.nudge(draft)
+    ledger.records.extend(
+        [
+            {"id": "E2", "tool": "metrics", "status": "observed"},
+            {"id": "E3", "tool": tool, "status": status},
+        ]
+    )
+    check = {"id": "H1", "support": [], "against": [], side: ["E2", "E3"]}
+    rows = review.results(json.dumps({"checks": [check]}))
+    assert rows[0]["gap"] == gap and rows[0]["status"] == "unverified"
+    assert probable_cause(rows) is None
+
+
+@pytest.mark.parametrize("flags", [{"ok": False}, {"cancelled": True}, {}])
+def test_unsuccessful_read_with_residual_data_is_excluded(flags: dict[str, bool]) -> None:
+    from core.tool.execution import ToolExecutionRequest, ToolExecutionResult
+    from tools.registry import get_registered_tool
+
+    name = "kubernetes_list_pods"
+    tool = get_registered_tool(name)
+    assert tool is not None
+    ledger = EvidenceLedger()
+    request = ToolExecutionRequest(ToolCall("1", name, {}), tool, {}, "kubernetes", {})
+    result = ToolExecutionResult(content="", details={"pods": [{"name": "demo-pod"}], **flags})
+    patch = ledger.after(request, result)
+    assert ledger.records[0]["status"] == ("unavailable" if flags else "observed")
+    assert ("demo-pod" in str(patch.content)) == (not flags)

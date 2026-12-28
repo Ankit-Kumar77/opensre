@@ -161,7 +161,8 @@ Use the proposed test tools now to challenge the candidates. Prefer a different 
 Look for contradicting observations and alternatives. Do not repeat identical reads or expand scope.
 Return the final report with cited summary and an additional checks array. For example,
 {{"id":"H1","support":["E2"],"against":[]}} is one checks item. Use only IDs from new reads
-after E{self.boundary}. Use empty arrays for missing evidence. Include contrary evidence even when support exists.
+after E{self.boundary}. Cite complete observations from the proposed test tool for each check.
+Keep partial or unrelated observations in the summary. Use empty arrays for missing evidence. Include contrary evidence even when support exists.
 Keep summary factual. Do not supply a probable_cause field. Give safe next checks under verification."""
 
     def _eligible(self, records: list[dict[str, Any]]) -> bool:
@@ -226,9 +227,10 @@ Keep summary factual. Do not supply a probable_cause field. Give safe next check
             if not self._eligible(basis + checks_used):
                 item["gap"] = "timing_or_source_boundary"
                 continue
-            independent = any(
-                r["status"] == "observed" and r["tool"] != proposal["test_tool"] for r in basis
-            )
+            if any(row["status"] != "observed" for row in basis + checks_used):
+                item["gap"] = "partial_evidence"
+                continue
+            independent = all(r["tool"] != proposal["test_tool"] for r in basis)
             if not independent:
                 item["gap"] = "independent_basis_required"
                 continue
@@ -236,10 +238,7 @@ Keep summary factual. Do not supply a probable_cause field. Give safe next check
                 item["gap"] = "missing_check"
                 continue
             item["gap"] = "fresh_test_required"
-            if any(
-                row["status"] == "observed" and row["tool"] == proposal["test_tool"]
-                for row in checks_used
-            ):
+            if all(row["tool"] == proposal["test_tool"] for row in checks_used):
                 item["status"] = "challenged" if against else "supported"
                 item["gap"] = None
         return output
