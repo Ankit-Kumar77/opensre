@@ -341,6 +341,12 @@ def _unavailable_tool_message(name: str, tool_map: Mapping[str, Any]) -> str:
     "not available" and name the siblings that are, rather than leaving the
     model to guess and the user to read a bare identifier.
     """
+    if "discover_tools" in tool_map:
+        return (
+            f"Tool {name!r} is not loaded. Nothing ran. Use discover_tools to search "
+            "available tools, then call a returned tool on the next step. "
+            "If no tool matches, report the missing capability instead of guessing."
+        )
     family = name.split("_", 1)[0]
     siblings = sorted(
         other for other in tool_map if other != name and other.split("_", 1)[0] == family

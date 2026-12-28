@@ -6,6 +6,14 @@ Use the custom OpenSRE CLI to investigate infrastructure and application inciden
 
 The office installation was reported working for RCA. This does not establish validation of every connector, command or production incident type.
 
+## How chat finds tools
+
+Ask a direct question such as `Inspect pod readiness in namespace staging and summarize unhealthy pods.` Check the target cluster and namespace before approving a read.
+
+With more than 18 tools available and more than six tools eligible for discovery, chat keeps the action controls visible and loads connector tools on demand. The model can call `discover_tools` to list sources or search by source, tool name or capability. Each search page loads up to six tools for the next step of the current turn. Smaller catalogs stay visible in full.
+
+Discovery reads local tool descriptions only. It cannot connect a new source, run a diagnostic or grant permission. Look for a successful read before relying on an investigation result. If a source is missing, check `/onboard` and the integration configuration. The scoped `opensre investigate` command keeps its existing source and read limits.
+
 ## Start and configure
 
 ```bash

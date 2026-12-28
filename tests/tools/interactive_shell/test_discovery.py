@@ -48,10 +48,14 @@ def test_shell_discovers_then_executes_one_read() -> None:
             self.turns += 1
             if self.turns == 1:
                 assert names == {"discover_tools", "shell_run"}
+                return AgentLLMResponse("", tool_calls=[ToolCall("0", "pod_read_2", {})])
+            if self.turns == 2:
+                assert "discover_tools" in str(messages[-1]) and not calls
+                assert "pod_read_2" not in names
                 return AgentLLMResponse(
                     "", tool_calls=[ToolCall("1", "discover_tools", {"query": "pod_read_2"})]
                 )
-            if self.turns == 2:
+            if self.turns == 3:
                 assert not calls and "pod_read_2" in names and "pod_read_15" not in names
                 assert "pod_read_2" in str(messages[-1])
                 return AgentLLMResponse("", tool_calls=[ToolCall("2", "pod_read_2", {})])
@@ -66,7 +70,7 @@ def test_shell_discovers_then_executes_one_read() -> None:
             tools=(shell_run_tool, *_reads(calls)),
             resolved_integrations={},
             tool_resources=resources,
-            max_iterations=4,
+            max_iterations=5,
         )
     )
     result = agent.run([{"role": "user", "content": "Inspect pods"}])
