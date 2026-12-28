@@ -31,7 +31,7 @@ def test_retry_cancellation_and_atomic_dispatch_across_workers(
         assert AlertQueue(tmp_path, "dev", 600).claim() is None
         restarted = AlertQueue(tmp_path, "prod", 600)
         work = list(pool.map(lambda _: restarted.claim(), range(5)))
-    assert [x for x in work if x] == [Group({"alertname": "HighCPU"}, ITEM.start_utc, 2)]
+    assert [x for x in work if x] == [Group({"alertname": "HighCPU"}, ITEM.start_utc, 2, 5, 0)]
     assert restarted.enqueue((ITEM, more, third)) == 0
     with database(tmp_path) as conn:
         assert conn.execute("SELECT count(dimensions),count(onset) FROM alert_queue").fetchone()[
@@ -87,5 +87,33 @@ def test_version_two_upgrade_keeps_queued_episodes_and_existing_history(
     assert store.quality()["unreviewed"] == 1
     assert store.review(entry.id, "accurate").verdict == "accurate"
     now += 6
-    assert queue.claim() == Group(dict(ITEM.dimensions), ITEM.start_utc, 1)
+    assert queue.claim() == Group(dict(ITEM.dimensions), ITEM.start_utc, 1, 6, 0)
     assert queue.enqueue((ITEM,)) == 0
+
+
+def test_wait_uses_oldest_pending_member_and_scoped_backlog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 100
+    monkeypatch.setattr(alert_queue, "time", lambda: now)
+    queue = AlertQueue(tmp_path, "prod", 600, group_wait=30)
+    other = replace(ITEM, key="other", dimensions=(("alertname", "QueueFull"),))
+    assert queue.enqueue((ITEM,)) == 1
+    now += 10
+    assert queue.enqueue((replace(ITEM, key="second"), replace(ITEM, resolved=True))) == 1
+    now += 20
+    assert queue.claim() is None
+    assert queue.enqueue((other, replace(other, key="third"))) == 2
+    assert replace(queue, scope="dev").enqueue((ITEM,)) == 1
+    now += 10
+    restarted = replace(queue, group_wait=40)
+    assert restarted.claim() is None
+    now += 10
+    assert restarted.claim() == Group(dict(ITEM.dimensions), ITEM.start_utc, 1, 40, 2)
+    assert queue.enqueue((ITEM, replace(ITEM, key="second"))) == 0
+    assert (
+        queue.enqueue((replace(other, resolved=True), replace(other, key="third", resolved=True)))
+        == 0
+    )
+    now += 60
+    assert restarted.claim() is None

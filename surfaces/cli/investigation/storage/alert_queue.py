@@ -17,6 +17,8 @@ class Group:
     labels: dict[str, str]
     first_utc: str
     count: int
+    queue_wait_seconds: int
+    pending_episodes: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +26,7 @@ class AlertQueue:
     home: Path
     scope: str
     max_age: int
+    group_wait: int = 5
 
     def _expire(self, conn: sqlite3.Connection, now: int) -> None:
         # Receipts survive dispatch without labels or timestamps of the incident.
@@ -69,15 +72,15 @@ class AlertQueue:
             return added
 
     def claim(self) -> Group | None:
-        """Coalesce matching episodes for five seconds before a single atomic claim."""
+        """Claim an eligible group and snapshot its scoped backlog in the same transaction."""
         with database(self.home, write=True) as conn:
             now = int(time())
             self._expire(conn, now)
             row = conn.execute(
-                """SELECT dimensions,min(onset),count(*) FROM alert_queue
+                """SELECT dimensions,min(onset),count(*),min(received) FROM alert_queue
                 WHERE scope=? AND dimensions IS NOT NULL GROUP BY dimensions
                 HAVING min(received)<=? ORDER BY min(received), dimensions LIMIT 1""",
-                (self.scope, now - 5),
+                (self.scope, now - self.group_wait),
             ).fetchone()
             if row is None:
                 return None
@@ -85,4 +88,8 @@ class AlertQueue:
                 "UPDATE alert_queue SET dimensions=NULL,onset=NULL WHERE scope=? AND dimensions=?",
                 (self.scope, row[0]),
             )
-            return Group(json.loads(row[0]), row[1], row[2])
+            pending = conn.execute(
+                "SELECT count(*) FROM alert_queue WHERE scope=? AND dimensions IS NOT NULL",
+                (self.scope,),
+            ).fetchone()[0]
+            return Group(json.loads(row[0]), row[1], row[2], now - row[3], pending)

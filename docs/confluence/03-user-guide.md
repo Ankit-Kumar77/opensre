@@ -176,7 +176,25 @@ An opt-in Alertmanager watcher can admit matching alerts, restrict sources and t
 opensre incidents --source kubernetes watch --match cluster=staging --match severity=critical --tool kubernetes_list_pods --tool kubernetes_get_events --port 9099 --check
 ```
 
---check validates configuration rather than establishing a continuously running deployment. Follow docs/custom-investigations.mdx for listener authentication, delivery, retry and optional notifications. Do not enable automatic production investigations before testing known incidents and healthy controls.
+### Preview an alert delivery
+
+Save one sanitized Alertmanager webhook body as `alerts.json`. Use the normal watcher credentials and integration settings. Run the following from the project environment.
+
+```bash
+opensre incidents --source kubernetes watch \
+  --match cluster=staging --match severity=critical \
+  --tool kubernetes_list_pods --tool kubernetes_get_events \
+  --port 9099 --group-wait 30 --max-reads 4 \
+  --check --preview-alerts alerts.json
+```
+
+The preview validates one complete delivery up to 1 MiB and 128 alerts. It shows matching firing and resolved episode counts, firing groups and the maximum diagnostic reads for those groups. Duplicate episodes count once and resolutions win within the sample. The estimate assumes an empty queue. It ignores live receipts and later deliveries. Preview does not bind a port, start a model, read diagnostics, queue alerts or send notifications.
+
+Remove both `--check` and `--preview-alerts alerts.json` to start the watcher. `--group-wait` defaults to 5 seconds and accepts 5 to 300 seconds. Leave at least five seconds before expiry, which is the shorter of the lookback and ten minutes. The oldest pending member determines eligibility. Newer members can join that group before dispatch. Resolutions cancel only pending episodes. Changing the wait preserves the existing queue and duplicate receipts.
+
+The `investigating` event includes `queue_wait_seconds` for the oldest member and `pending_episodes` remaining in this watcher scope. Polling, cooldown and active work can delay dispatch. Keep normal paging active because pending groups can expire.
+
+Use `--check` for configuration validation only. Follow docs/custom-investigations.mdx for listener authentication, delivery, retry and optional notifications. Do not enable automatic production investigations before testing known incidents and healthy controls.
 
 ## Replace a custom LLM endpoint
 

@@ -264,6 +264,13 @@ def _watch_event(event: dict[str, Any]) -> None:
     help="Diagnostic attempts per group.",
 )
 @click.option(
+    "--group-wait",
+    type=click.IntRange(5, 300),
+    default=5,
+    show_default=True,
+    help="Seconds to group matching episodes before dispatch. Leave five seconds before expiry.",
+)
+@click.option(
     "--cooldown",
     type=click.IntRange(5, 300),
     default=30,
@@ -301,6 +308,7 @@ def watch_command(
     minutes: int,
     max_reads: int,
     cooldown: int,
+    group_wait: int,
     channels: tuple[str, ...],
     token_file: Path | None,
     preview_alerts: Path | None,
@@ -314,7 +322,16 @@ def watch_command(
         bootstrap_opensre_env_once()
         watch(
             WatchPlan(
-                sources, tools, matches, minutes, max_reads, port, cooldown, channels, token_file
+                sources,
+                tools,
+                matches,
+                minutes,
+                max_reads,
+                port,
+                cooldown,
+                channels,
+                token_file,
+                group_wait=group_wait,
             ),
             check,
             _watch_event,

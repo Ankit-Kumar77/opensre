@@ -42,11 +42,20 @@ class WatchPlan:
     cooldown: int
     channels: tuple[str, ...] = ()
     token_file: Path | None = None
+    group_wait: int = 5
+
+    @property
+    def pending_ttl(self) -> int:
+        return min(600, self.minutes * 60)
 
     def permissions(self) -> None:
         policy = load_policy()
         if not self.sources or not self.tools:
             raise ScopeError("Watch requires --source before watch and --tool after it.")
+        if not 5 <= self.group_wait <= 300 or self.group_wait + 5 > self.pending_ttl:
+            raise ScopeError(
+                "Use --group-wait from 5 to 300 seconds and leave at least five seconds before pending alerts expire."
+            )
         memory_sources(policy, self.sources)
         if policy.confirm_reads:
             raise ScopeError("Watch cannot approve interactive reads. Run investigate manually.")
@@ -146,7 +155,10 @@ def watch(
         sort_keys=True,
     )
     queue = AlertQueue(
-        session_home(), hashlib.sha256(identity.encode()).hexdigest(), min(600, plan.minutes * 60)
+        session_home(),
+        hashlib.sha256(identity.encode()).hexdigest(),
+        plan.pending_ttl,
+        group_wait=plan.group_wait,
     )
 
     def admit(batch: tuple[Episode, ...]) -> int:
@@ -165,6 +177,8 @@ def watch(
         "minutes": plan.minutes,
         "max_reads": plan.max_reads,
         "cooldown": plan.cooldown,
+        "group_wait": plan.group_wait,
+        "pending_ttl_seconds": plan.pending_ttl,
         "notify": sorted(senders),
     }
     if check:
@@ -188,6 +202,8 @@ def watch(
                     "alertname": group.labels["alertname"],
                     "alerts": group.count,
                     "first_start_utc": group.first_utc,
+                    "queue_wait_seconds": group.queue_wait_seconds,
+                    "pending_episodes": group.pending_episodes,
                 }
             )
             result = plan.execute(group)

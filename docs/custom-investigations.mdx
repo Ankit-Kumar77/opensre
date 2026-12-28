@@ -210,6 +210,24 @@ Remove `--check` to start the watcher. Press Ctrl+C to stop. Use `uv run --froze
 - `--minutes` defaults to 30 (1 through 1440). The window ends at investigation time. `--max-reads` defaults to 4 (1 through 16). `--cooldown` defaults to 30 seconds between a completed run and the next group (5 through 300). These limits apply per watcher. Model and connector requests can incur charges.
 - `investigation.toml` continues to restrict tools, sources, read budgets and time windows. Disabled investigations or incident memory and required interactive confirmation block the watcher. Changes apply to subsequent runs. Restart the watcher after changing environment credentials, integrations or notification destinations. Use a tool-capable API or Ollama model. External CLI agents cannot run unattended investigations.
 
+### Preview an alert delivery
+
+Save one sanitized Alertmanager webhook body as `alerts.json`. Use the normal watcher credentials and integration settings. Run the following from the project environment.
+
+```bash
+opensre incidents --source kubernetes watch \
+  --match cluster=staging --match severity=critical \
+  --tool kubernetes_list_pods --tool kubernetes_get_events \
+  --port 9099 --group-wait 30 --max-reads 4 \
+  --check --preview-alerts alerts.json
+```
+
+The preview validates one complete delivery up to 1 MiB and 128 alerts. It shows matching firing and resolved episode counts, firing groups and the maximum diagnostic reads for those groups. Duplicate episodes count once and resolutions win within the sample. The estimate assumes an empty queue. It ignores live receipts and later deliveries. Preview does not bind a port, start a model, read diagnostics, queue alerts or send notifications.
+
+Remove both `--check` and `--preview-alerts alerts.json` to start the watcher. `--group-wait` defaults to 5 seconds and accepts 5 to 300 seconds. Leave at least five seconds before expiry, which is the shorter of the lookback and ten minutes. The oldest pending member determines eligibility. Newer members can join that group before dispatch. Resolutions cancel only pending episodes. Changing the wait preserves the existing queue and duplicate receipts.
+
+The `investigating` event includes `queue_wait_seconds` for the oldest member and `pending_episodes` remaining in this watcher scope. Polling, cooldown and active work can delay dispatch. Keep normal paging active because pending groups can expire.
+
 ### Rotate the watcher token
 
 For rotation without restarting, add `--token-file PATH` to `watch`. Use a protected regular file containing only the ASCII token with an optional final newline (4096 bytes maximum). Restrict write access to trusted administrators. This file takes precedence over the environment variable and is read on every delivery. Replace the file atomically and coordinate the change with the sender. There is no grace period for the previous token. An empty, invalid or inaccessible file returns 503 until repaired. An in-flight delivery already authenticated may still complete.

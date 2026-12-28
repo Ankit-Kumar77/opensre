@@ -62,11 +62,14 @@ def test_check_enforces_exact_operator_scope_without_side_effects(
     event = json.loads(result.output)
     assert (
         event["status"] == "checked"
+        and event["group_wait"] == 5
+        and event["pending_ttl_seconds"] == 600
         and event["sources"] == ["aerospike"]
         and event["tools"] == ["aerospike_metrics"]
     )
     for bad in (
         ARGS[2:],
+        ARGS + ["--minutes", "1", "--group-wait", "56", "--check"],
         ARGS + ["--notify", "email"],
         ARGS + ["--tool", "opentelemetry_metrics"],
         ARGS + ["--match", "cluster=dev"],
@@ -154,7 +157,8 @@ def test_watch_dispatch_and_shutdown(
     monkeypatch.setattr(slack, "incident_notice_sender", lambda _: unavailable)
     monkeypatch.setattr(smtp, "incident_notice_sender", lambda _: receive)
     result = runner.invoke(
-        incidents.incidents_command, [*ARGS, "--notify", "slack", "--notify", "email"]
+        incidents.incidents_command,
+        [*ARGS, "--group-wait", "15", "--notify", "slack", "--notify", "email"],
     )
     assert stopped == [True] and "private-secret" not in result.output, result.output
     events = [json.loads(line) for line in result.output.splitlines() if line.startswith("{")]
@@ -175,6 +179,7 @@ def test_watch_dispatch_and_shutdown(
         assert events[-1]["status"] == "error" and "interactive" in events[-1]["message"]
     else:
         assert len(events) == 3 and events[1]["alerts"] == 2, result.output
+        assert events[1]["queue_wait_seconds"] == 15 and events[1]["pending_episodes"] == 0
         last = events[-1]
         if mode == "cited":
             assert last["status"] == "reported" and last["save"] == "saved", result.output
