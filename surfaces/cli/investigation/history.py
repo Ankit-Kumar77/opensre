@@ -159,6 +159,8 @@ def _baselines(
         ]
         results = [future.result() for future in futures]
     for worker, (_, _, info, _) in zip(workers, results, strict=True):
+        # Return reservations that never reached approval or dispatch.
+        ledger.remaining += worker.remaining
         for record in worker.records:
             key = f"E{len(ledger.records) + 1}"
             info["evidence"] = key

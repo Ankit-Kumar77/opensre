@@ -37,7 +37,7 @@ def test_slow_source_isolated_and_recovered_on_new_run(monkeypatch: pytest.Monke
     tools = diagnostic_tools(sources, datetime.now(UTC), 30)
     for _ in range(2):
         control = limits.RunLimits(0.0, run_seconds=None, read_seconds=1, failures=2)
-        ledger = evidence.EvidenceLedger(limits=control)
+        ledger = evidence.EvidenceLedger(max_reads=3, limits=control)
         results = execute_tool_calls(
             [
                 ToolCall(str(i), name + "_metrics", {})
@@ -157,3 +157,60 @@ def test_opt_in_pair_respects_context_and_controller_limits(
         assert len(set(workers)) == 2
     else:
         assert workers == [(main_thread, True)] * budget
+
+
+def test_denied_replay_preserves_last_slot_for_another_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scope, "opensre_home", lambda: tmp_path)
+    monkeypatch.setattr(service, "agent_llm_is_cli_backed", lambda: False)
+    sources = {
+        name: {"base_url": f"https://{name}.invalid"} for name in ("aerospike", "opentelemetry")
+    }
+    decisions: list[str] = []
+    calls: list[str] = []
+
+    def fetch(self: MetricsEndpoint, *_args: object) -> bytes:
+        calls.append(self.base_url)
+        return b"otelcol_exporter_queue_size 1\n"
+
+    def confirm(source: str, _tool: str, _args: str) -> bool:
+        decisions.append(source)
+        return source == "opentelemetry"
+
+    class Model(ScriptedModel):
+        def invoke(
+            self,
+            messages: list[dict[str, Any]],
+            *,
+            system: str | None = None,
+            tools: list[dict[str, Any]] | None = None,
+        ) -> AgentLLMResponse:
+            assert messages and system and tools
+            self.turns += 1
+            if self.turns == 1:
+                return AgentLLMResponse(
+                    "",
+                    tool_calls=[
+                        ToolCall("1", "aerospike_metrics", {}),
+                        ToolCall("2", "aerospike_metrics", {}),
+                        ToolCall("3", "opentelemetry_metrics", {}),
+                    ],
+                )
+            return AgentLLMResponse('{"summary":"Queue observed [E1]","hypotheses":[]}')
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    monkeypatch.setattr(service, "default_llm_factory", Model)
+    for _ in range(2):
+        report = service.investigate(
+            "Inspect queues",
+            15,
+            sources,
+            options=scope.Options(max_reads=2, confirm_reads=True),
+            confirm=confirm,
+        )
+        assert report["metrics"]["denial_replays_blocked"] == 1
+        assert report["reads_used"] == 2 and report["sources_used"] == ["opentelemetry"]
+        assert report["status"] == "reported" and len(report["denied_reads"]) == 1
+    assert calls == ["https://opentelemetry.invalid"] * 2
+    assert decisions == ["aerospike", "opentelemetry"] * 2

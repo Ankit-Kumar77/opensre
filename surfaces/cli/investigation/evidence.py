@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from hashlib import sha256
 from threading import Lock
 from time import monotonic
 from typing import Any
@@ -141,6 +142,8 @@ class EvidenceLedger:
         self.authorized = authorized
         self._started: dict[str, float] = {}
         self.denied: list[dict[str, str]] = []
+        self._refused: set[tuple[str, str, bytes]] = set()
+        self.denial_replays = 0
         self._seen: set[int] = set()
         self.repeated: set[str] = set()
         self.records: list[dict[str, Any]] = []
@@ -169,7 +172,6 @@ class EvidenceLedger:
             return BeforeToolCallResult(
                 blocked=True, reason="Read budget exhausted. Finish the report."
             )
-        self.remaining -= 1
         arguments = json.dumps(request.arguments, sort_keys=True)
         if len(arguments) > 4096:
             return BeforeToolCallResult(blocked=True, reason="Diagnostic arguments too long.")
@@ -185,6 +187,15 @@ class EvidenceLedger:
                     blocked=True,
                     reason="Source unavailable for this run. Use other permitted sources.",
                 )
+        # A denial consumes one decision slot. A replay cannot spend a second
+        # slot or trigger another prompt for the same read in this investigation.
+        identity = (source, name, sha256(arguments.encode()).digest())
+        if identity in self._refused:
+            self.denial_replays += 1
+            return BeforeToolCallResult(
+                blocked=True, reason="Read already denied. Do not retry. Report the limitation."
+            )
+        self.remaining -= 1
         if self.confirm is not None:
             try:
                 approved = self.confirm(
@@ -193,6 +204,7 @@ class EvidenceLedger:
             except Exception:
                 approved = False
             if approved is not True:
+                self._refused.add(identity)
                 self.denied.append({"tool": name, "source": source})
                 return BeforeToolCallResult(
                     blocked=True, reason="Operator denied this read. Do not retry it."

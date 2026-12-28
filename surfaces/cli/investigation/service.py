@@ -256,6 +256,7 @@ def investigate(
     finally:
         report["metrics"] = metrics.summary(ledger.records)
         report["metrics"].update(limits.summary())
+        report["metrics"]["denial_replays_blocked"] = ledger.denial_replays
         if report["metrics"]["deadline_exceeded"] and report["status"] != "error":
             report.update(
                 status="inconclusive",

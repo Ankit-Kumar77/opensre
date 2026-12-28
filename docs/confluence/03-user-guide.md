@@ -98,6 +98,12 @@ Use /scope to inspect scope, /compare for comparisons, /report incident.md for a
 
 Reports can include observations, evidence references, hypotheses, uncertainty, timeline, dependency links, impact indicators and remediation recommendations. A temporal association or dependency edge alone does not prove causation.
 
+### Cancellations and read limits
+
+In chat, cancelling a shell or CLI command blocks the same command for the rest of that turn. Changing the shell display mode does not reset the decision. Start a new turn to reconsider it.
+
+In a scoped investigation, the first denial uses one read slot. Repeating the same source, tool and arguments cannot trigger a second prompt or consume another slot. A source paused after consecutive failures also stops consuming slots. Other permitted sources can use the remaining budget. Check the JSON metrics `denial_replays_blocked` and `circuit_skips` for skipped attempts. These limits reset with each investigation.
+
 ### Reviewing an investigation
 
 In chat, a catalog search alone cannot satisfy the tool evidence requirement for a session goal. The goal reviewer receives outcome labels for failed, pending and completed calls. It can ask for a correction within the existing review limit.

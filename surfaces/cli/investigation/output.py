@@ -154,6 +154,8 @@ def render_report(report: dict[str, Any], minutes: int) -> None:
         click.echo(
             f"Reads / {metrics['unavailable_reads']} unavailable / {metrics['partial_reads']} partial"
         )
+        if replays := metrics.get("denial_replays_blocked"):
+            click.echo(f"Repeated denied reads blocked / {replays}")
         for source in metrics.get("open_circuits", []):
             skipped = metrics["circuit_skips"].get(source, 0)
             click.echo(f"Source paused / {source} / {skipped} reads blocked")
