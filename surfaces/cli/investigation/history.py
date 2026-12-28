@@ -217,6 +217,12 @@ def analyze(
             and not all(0 <= v <= 1 for v in baseline.values)
         ):
             info["status"] = "invalid_sli"
+        elif (
+            baseline is not None
+            and (options.memory or options.capacity_limit is not None)
+            and min(baseline.values) < 0
+        ):
+            info["status"] = "invalid_usage"
         elif baseline is not None:
             info.update(compare(series, baseline, offset))
             info["baseline"] = baseline.summary(memory=options.memory, slo=options.slo_target)

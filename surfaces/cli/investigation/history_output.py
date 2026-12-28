@@ -44,8 +44,18 @@ def render_history(history: dict[str, Any]) -> None:
         line(
             f"Current median / {other['level'].replace('_', ' ')} / {other['outside_band']} samples outside baseline band"
         )
-        if other["latest_outside_band"]:
-            line("Latest sample is outside the baseline band.")
+        runs = other["excursions"]
+        if longest := runs["longest"]:
+            line(
+                f"Longest deviation / {longest['direction']} / {longest['samples']} samples spanning {longest['span_seconds']}s"
+            )
+            if latest := runs["at_end"]:
+                label = "sustained" if latest["sustained"] else "short"
+                line(
+                    f"At window end / {label} {latest['direction']} / {latest['samples']} consecutive samples"
+                )
+            else:
+                line("Latest sample is inside the baseline band.")
     if change := current.get("change"):
         line(f"Change time / {change['at_utc']}")
         if "delta" in change:

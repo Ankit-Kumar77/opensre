@@ -272,3 +272,27 @@ def test_verify_after_change_without_model(
     assert report["status"] == "reported" and len(requests_made) == 1
     render_history(report["history"])
     assert "back on target" in capsys.readouterr().out
+
+
+def test_negative_usage_baseline_is_not_a_capacity_reference(
+    requests_made: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = MetricsEndpoint.fetch
+
+    def fetch(endpoint: MetricsEndpoint, path: str, params: dict[str, str] | None = None) -> bytes:
+        response = json.loads(original(endpoint, path, params))
+        if len(requests_made) == 2:
+            response["data"]["result"][0]["values"][0][1] = "-1"
+        return json.dumps(response).encode()
+
+    monkeypatch.setattr(MetricsEndpoint, "fetch", fetch)
+    report = service.investigate(
+        "",
+        30,
+        CATALOG,
+        options=Options(history=HistoryOptions(QUERY, ("day",), capacity_limit=200, only=True)),
+    )
+    history = report["history"]
+    assert history["status"] == "partial" and len(requests_made) == 2
+    assert history["comparisons"][0]["status"] == "invalid_usage"
+    assert "level" not in history["comparisons"][0]

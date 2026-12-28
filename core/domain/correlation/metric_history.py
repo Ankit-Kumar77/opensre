@@ -189,6 +189,33 @@ def _difference(current: float, baseline: float) -> dict[str, Any]:
     }
 
 
+def _excursions(series: Series, center: float, threshold: float) -> dict[str, Any]:
+    """Measure consecutive same-side samples without extrapolating past the grid."""
+    runs: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for index, value in enumerate(series.values):
+        delta = value - center
+        if abs(delta) <= threshold:
+            current = None
+            continue
+        direction = "high" if delta > 0 else "low"
+        at = series.start + series.step * index
+        if current is None or current["direction"] != direction:
+            current = {"direction": direction, "first_unix_seconds": at, "samples": 0}
+            runs.append(current)
+        current["samples"] += 1
+        current["last_unix_seconds"] = at
+        current["span_seconds"] = at - current["first_unix_seconds"]
+        current["sustained"] = current["samples"] >= 3
+    return {
+        "count": len(runs),
+        "longest": max(
+            runs, key=lambda run: (run["samples"], run["last_unix_seconds"]), default=None
+        ),
+        "at_end": current,
+    }
+
+
 def compare(current: Series, previous: Series, offset_seconds: int) -> dict[str, Any]:
     """Compare like UTC windows and flag unusual levels using a robust baseline."""
     if (
@@ -211,6 +238,7 @@ def compare(current: Series, previous: Series, offset_seconds: int) -> dict[str,
         if result["delta"] < -threshold
         else "within_band",
         outside_band=sum(abs(v - center) > threshold for v in current.values),
+        excursions=_excursions(current, center, threshold),
         latest_outside_band=abs(current.values[-1] - center) > threshold,
     )
     return result

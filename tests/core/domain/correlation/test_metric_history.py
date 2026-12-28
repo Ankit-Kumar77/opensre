@@ -83,3 +83,27 @@ def test_recovery_excludes_straddling_interval(after: tuple[float, ...], status:
 def test_on_target_before_and_after_does_not_claim_recovery() -> None:
     result = Series(0, 60, (0.0,) + (0.999,) * 6).summary(change_at=180, slo=99.9)
     assert result["change"]["verification"]["status"] == "maintained_target"
+
+
+def test_excursions_split_on_direction_and_band_reentry() -> None:
+    baseline = Series(0, 60, (100,) * 9)
+    current = Series(86400, 60, (130, 130, 130, 80, 80, 110, 80, 80, 80))
+    runs = compare(current, baseline, 86400)["excursions"]
+    assert runs["count"] == 3
+    assert (
+        runs["at_end"]
+        == runs["longest"]
+        == {
+            "direction": "low",
+            "samples": 3,
+            "span_seconds": 120,
+            "sustained": True,
+            "first_unix_seconds": 86760,
+            "last_unix_seconds": 86880,
+        }
+    )
+    spike = compare(Series(86400, 60, (100,) * 7 + (200, 100)), baseline, 86400)["excursions"]
+    assert spike["at_end"] is None and spike["longest"]["span_seconds"] == 0
+    assert not spike["longest"]["sustained"]
+    flat = compare(Series(86400, 60, (90, 110, 100) * 3), baseline, 86400)["excursions"]
+    assert flat == {"count": 0, "longest": None, "at_end": None}
