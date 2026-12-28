@@ -121,6 +121,7 @@ DIAGNOSTICS = {
         context=("pod_name", "container", "previous"),
     ),
     "kubernetes_list_nodes": Diagnostic((), ("nodes",)),
+    "kubernetes_list_ingresses": Diagnostic((), ("ingresses",)),
     "kubernetes_list_services": Diagnostic(("label_selector",), ("services",)),
     "kubernetes_list_statefulsets": Diagnostic((), ("statefulsets",)),
     "kubernetes_list_deployments": Diagnostic((), ("deployments",)),

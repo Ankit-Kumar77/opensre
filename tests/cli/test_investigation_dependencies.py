@@ -23,7 +23,7 @@ from tests.cli.test_investigate import ScriptedModel
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
-@pytest.mark.parametrize("mode", ["allowed", "denied", "disabled", "repeat"])
+@pytest.mark.parametrize("mode", ["allowed", "denied", "disabled", "repeat", "ingress"])
 def test_scoped_map_in_agent_loop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -32,6 +32,21 @@ def test_scoped_map_in_agent_loop(
     if mode == "disabled":
         (tmp_path / "investigation.toml").write_text("dependency_map=false")
     calls: list[str] = []
+
+    def ingresses(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        assert kwargs["namespace"] == "prod"
+        calls.append("ingresses")
+        return {
+            "success": True,
+            "total": 1,
+            "ingresses": [
+                {
+                    "namespace": "prod",
+                    "name": "edge",
+                    "rules": [{"host": "private", "paths": [{"service_name": "frontend"}]}],
+                }
+            ],
+        }
 
     def pods(*args: Any, **kwargs: Any) -> dict[str, Any]:
         calls.append("pods")
@@ -77,16 +92,19 @@ def test_scoped_map_in_agent_loop(
                     ToolCall("1", "kubernetes_list_services", {}),
                     ToolCall("2", "kubernetes_list_pods", {}),
                 ]
+                if mode == "ingress":
+                    reads.append(ToolCall("3", "kubernetes_list_ingresses", {}))
                 if mode == "repeat":
                     reads.append(ToolCall("3", "kubernetes_list_pods", {}))
                 return AgentLLMResponse("", tool_calls=reads)
             assert "private" not in str(messages)
-            assert ("selects" in str(messages)) == (mode in {"allowed", "repeat"})
+            assert ("selects" in str(messages)) == (mode in {"allowed", "repeat", "ingress"})
             return AgentLLMResponse(
                 json.dumps({"summary": "Resources observed [E1]", "hypotheses": []})
             )
 
     monkeypatch.setattr(service, "default_llm_factory", Model)
+    monkeypatch.setattr(KubernetesClient, "list_ingresses", ingresses)
     monkeypatch.setattr(KubernetesClient, "list_services", services)
     monkeypatch.setattr(KubernetesClient, "list_pods", pods)
     result = service.investigate(
@@ -102,6 +120,13 @@ def test_scoped_map_in_agent_loop(
     assert result["status"] == "reported", result
     assert "private" not in str(result)
     graph = result["dependency_map"]
+    if mode == "ingress":
+        assert calls == ["services", "pods", "ingresses"]
+        assert graph["focus"]["dependents"][-1] == {
+            "node": "kubernetes/prod/ingress/edge",
+            "edges": ["D1", "D2", "D3"],
+        }
+        return
     assert calls == (
         ["pods"]
         if mode == "denied"
@@ -435,3 +460,58 @@ def test_readiness_samples_and_possible_callers(restricted: bool) -> None:
     )
     add("kubernetes_list_pods", "E5", {"pods": [{**pods[1], "name": "new"}]}, "partial")
     assert mapping.report()["readiness"] == [sample]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_ingress_routes_require_scoped_service_observations(reverse: bool) -> None:
+    graph = DependencyMap(NOW - timedelta(minutes=15), NOW)
+    raw = {
+        "ingresses": [
+            {
+                "namespace": "prod",
+                "name": "edge",
+                "tls": [{"secret_name": "private"}],
+                "rules": [
+                    {
+                        "host": "private",
+                        "paths": [
+                            {"service_name": "frontend", "path": "private"},
+                            {"service_name": "missing"},
+                            {"service_name": "frontend"},
+                        ],
+                    }
+                ],
+            }
+        ]
+    }
+    tool = "kubernetes_list_ingresses"
+    projected, partial = _observations(DIAGNOSTICS[tool], raw, True)
+    assert not partial and "private" not in str(projected)
+
+    def observe(name: str, ref: str, source: str, data: dict[str, Any]) -> None:
+        graph.observe(
+            {"tool": name, "source": source, "id": ref, "status": "observed"}, json.dumps(data)
+        )
+
+    service_tool = "kubernetes_list_services"
+    services = {"services": [{"namespace": "prod", "name": "frontend"}]}
+    observe(service_tool, "E1", "kubernetes:other", services)
+    observe(
+        service_tool, "E2", "kubernetes", {"services": [{"namespace": "dev", "name": "frontend"}]}
+    )
+    reads = [(tool, "E3", projected), (service_tool, "E4", services)]
+    if reverse:
+        reads.reverse()
+    for index, (name, ref, data) in enumerate(reads):
+        observe(name, ref, "kubernetes", data)
+        if index == 0:
+            assert not graph.report()["edges"]
+    assert graph.report()["edges"] == [
+        {
+            "id": "D1",
+            "from": "kubernetes/prod/ingress/edge",
+            "relation": "routes_to",
+            "to": "kubernetes/prod/service/frontend",
+            "evidence": ["E3", "E4"],
+        }
+    ]

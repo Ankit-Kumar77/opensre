@@ -23,6 +23,7 @@ from infrastructure.observability.trace.redaction import redact_sensitive
 from infrastructure.safety.guardrails import get_guardrail_evaluator
 from infrastructure.safety.terminal_output import strip_terminal_controls
 from surfaces.cli.investigation.dependencies import DependencyMap
+from surfaces.cli.investigation.kubernetes_dependencies import project_ingresses
 from surfaces.cli.investigation.limits import RunLimits
 from surfaces.cli.investigation.signals import signals
 from surfaces.cli.investigation.tools import DIAGNOSTICS, Diagnostic
@@ -65,7 +66,10 @@ def _observations(
             if len(value) > 100:
                 partial = True
                 value = value[:100]
-            if key == "spans":
+            if key == "ingresses":
+                value, trimmed = project_ingresses(value)
+                partial = partial or trimmed
+            elif key == "spans":
                 value = [project_span(row, mapping) for row in value if isinstance(row, dict)]
                 value = [row for row in value if row]
             elif key == "traces":
@@ -82,6 +86,8 @@ def _observations(
                     if isinstance(row, dict)
                 ]
                 value = [row for row in value if row]
+        elif key == "ingresses":
+            continue
         elif columns:
             value = {
                 k: value[k]

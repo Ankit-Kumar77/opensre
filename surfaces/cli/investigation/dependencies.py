@@ -33,6 +33,7 @@ class DependencyMap:
     def observe(self, record: dict[str, Any], payload: str) -> list[dict[str, Any]]:
         tool = record["tool"]
         if tool not in {
+            "kubernetes_list_ingresses",
             "kubernetes_list_services",
             "kubernetes_list_pods",
             "kubernetes_describe_pod",
