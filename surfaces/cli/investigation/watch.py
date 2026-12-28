@@ -11,9 +11,10 @@ from pathlib import Path
 from time import sleep
 from typing import Any
 
+from config.constants.http import MAX_REQUEST_BODY_BYTES
 from config.constants.paths import session_home
 from core.agent_harness.runtime import agent_llm_is_cli_backed
-from core.domain.alerts.notifications import Episode, filters
+from core.domain.alerts.notifications import Episode, InvalidNotification, episodes, filters
 from infrastructure.alert_intake import build_automation_app
 from infrastructure.asgi_server import serve_asgi_in_thread
 from infrastructure.harness_providers.integration_resolution import resolve_integrations
@@ -96,8 +97,38 @@ class WatchPlan:
         }
 
 
-def watch(plan: WatchPlan, check: bool, emit: Callable[[dict[str, Any]], None]) -> None:
+def _preview(path: Path, match: dict[str, str], max_reads: int) -> dict[str, int]:
+    """Simulate a single fresh delivery without consulting or modifying live receipts."""
+    try:
+        if not path.is_file():
+            raise ScopeError("Preview requires a regular JSON file.")
+        with path.open("rb") as stream:
+            body = stream.read(MAX_REQUEST_BODY_BYTES + 1)
+        if len(body) > MAX_REQUEST_BODY_BYTES:
+            raise ScopeError("Alert preview exceeds the listener body limit of 1 MiB.")
+        batch = episodes(body, match)
+    except (OSError, InvalidNotification) as exc:
+        raise ScopeError("Cannot read a complete valid Alertmanager delivery for preview.") from exc
+    firing = [event for event in batch if not event.resolved]
+    groups = len({event.dimensions for event in firing})
+    return {
+        "matching_firing": len(firing),
+        "matching_resolved": len(batch) - len(firing),
+        "firing_groups": groups,
+        "max_diagnostic_reads": groups * max_reads,
+    }
+
+
+def watch(
+    plan: WatchPlan,
+    check: bool,
+    emit: Callable[[dict[str, Any]], None],
+    *,
+    preview_alerts: Path | None = None,
+) -> None:
     """Preflight without binding. Only the foreground worker can run diagnostic reads."""
+    if preview_alerts is not None and not check:
+        raise ScopeError("Use --preview-alerts only with --check. No listener started.")
     plan.permissions()
     try:
         match = filters(plan.matches)
@@ -137,6 +168,8 @@ def watch(plan: WatchPlan, check: bool, emit: Callable[[dict[str, Any]], None]) 
         "notify": sorted(senders),
     }
     if check:
+        if preview_alerts is not None:
+            details["preview"] = _preview(preview_alerts, match, plan.max_reads)
         emit({"status": "checked", **details})
         return
     queue.enqueue(())

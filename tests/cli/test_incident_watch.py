@@ -188,3 +188,60 @@ def test_watch_dispatch_and_shutdown(
             return
         assert last["status"] == "inconclusive" and last["incident_id"] is None
     assert not Store(tmp_path).search()
+
+
+def test_preview_groups_matched_episodes_without_dispatch_or_label_disclosure(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    path = tmp_path / "delivery.json"
+    cmd = incidents.incidents_command
+    args = [*ARGS, "--preview-alerts", str(path)]
+
+    def alert(
+        pod: str, service: str = "private-service", status: str = "firing", cluster: str = "prod"
+    ) -> dict[str, Any]:
+        return {
+            "startsAt": "2026-01-01T00:00:00Z",
+            "status": status,
+            "labels": {
+                "alertname": "private-alert",
+                "cluster": cluster,
+                "service": service,
+                "pod": pod,
+            },
+            "annotations": {"summary": "private-summary"},
+        }
+
+    path.write_text(
+        json.dumps(
+            {
+                "alerts": [
+                    alert("a"),
+                    alert("a"),
+                    alert("b"),
+                    alert("c", "other"),
+                    alert("d"),
+                    alert("d", status="resolved"),
+                    alert("e", cluster="dev"),
+                ]
+            }
+        )
+    )
+    assert runner.invoke(cmd, args).exit_code == 2
+    result = runner.invoke(cmd, [*args, "--check"])
+    assert result.exit_code == 0 and "private" not in result.output, result.output
+    assert json.loads(result.output)["preview"] == {
+        "matching_firing": 3,
+        "matching_resolved": 1,
+        "firing_groups": 2,
+        "max_diagnostic_reads": 8,
+    }
+    for bad in (
+        "private-invalid",
+        "x" * 1048577,
+        json.dumps({"alerts": [alert("a")], "truncatedAlerts": 1}),
+    ):
+        path.write_text(bad)
+        result = runner.invoke(cmd, [*args, "--check"])
+        assert result.exit_code == 2 and "private" not in result.output
+    assert not (tmp_path / "incident-memory").exists()

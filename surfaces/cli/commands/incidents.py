@@ -283,6 +283,11 @@ def _watch_event(event: dict[str, Any]) -> None:
     help="Send report ID and counts to a configured default destination. Repeat for both. Off by default.",
 )
 @click.option(
+    "--preview-alerts",
+    type=click.Path(path_type=Path, dir_okay=False, exists=True, readable=True),
+    help="With --check, preview matching groups from one local Alertmanager JSON file. Off by default.",
+)
+@click.option(
     "--check",
     is_flag=True,
     help="Validate settings without listening, running the model or writing history.",
@@ -298,6 +303,7 @@ def watch_command(
     cooldown: int,
     channels: tuple[str, ...],
     token_file: Path | None,
+    preview_alerts: Path | None,
     check: bool,
 ) -> None:
     """Investigate matching Alertmanager alerts. Requires --source before watch and a listener bearer token."""
@@ -312,6 +318,7 @@ def watch_command(
             ),
             check,
             _watch_event,
+            preview_alerts=preview_alerts,
         )
     except (ScopeError, IncidentError):
         raise
