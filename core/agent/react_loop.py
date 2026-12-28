@@ -15,7 +15,7 @@ import logging
 import uuid
 from dataclasses import dataclass, replace
 from hashlib import sha256
-from typing import Any
+from typing import Any, Protocol
 
 from core.agent.cancel import tool_resources_cancel_requested
 from core.agent.loop_host import LoopHost
@@ -133,6 +133,12 @@ class _IterationResult:
     terminated_tool_count: int = 0
 
 
+class _Catalog[T](Protocol):
+    @property
+    def visible(self) -> list[T]:
+        """Append-only list of tools exposed for this run."""
+
+
 class ReactLoop[RuntimeToolT: RuntimeTool]:
     """Runs one ReAct loop over a single ``AgentRunInput``.
 
@@ -157,9 +163,15 @@ class ReactLoop[RuntimeToolT: RuntimeTool]:
         self._messages = run_input.messages
         self._msg_formatter = MessageMapper(self._llm)
         self._runtime_tools = list(host._filter_tools(run_input.tools))
+        factory = self._tool_resources.get("tool_catalog_factory")
+        self._catalog: _Catalog[RuntimeToolT] | None = (
+            factory(self._runtime_tools) if factory else None
+        )
+        if self._catalog is not None:
+            self._runtime_tools = self._catalog.visible.copy()
         self._tool_schemas = self._llm.tool_schemas(self._runtime_tools)
         self._ceiling = context_budget_ceiling_for_model(getattr(self._llm, "_model", None))
-        # System prompt and tool schemas are fixed for the run; serialize once.
+        # Reuse the estimate until discovery expands the schema set.
         self._fixed_overhead_tokens = system_and_tools_overhead(self._system, self._tool_schemas)
         self._executed: list[tuple[ToolCall, Any]] = []
         self._tool_results: list[tuple[ToolCall, ToolExecutionResult]] = []
@@ -477,6 +489,14 @@ class ReactLoop[RuntimeToolT: RuntimeTool]:
             hooks=hooks,
             tool_resources=self._tool_resources,
         )
+        # Freeze dispatch for the whole batch. Newly discovered tools become
+        # callable only after the model receives their public schemas.
+        if self._catalog is not None and len(self._catalog.visible) > len(self._runtime_tools):
+            self._runtime_tools = self._catalog.visible.copy()
+            self._tool_schemas = self._llm.tool_schemas(self._runtime_tools)
+            self._fixed_overhead_tokens = system_and_tools_overhead(
+                self._system, self._tool_schemas
+            )
         provider_results = [result.provider_content() for result in results]
         tool_result_message = self._msg_formatter.to_tool_result_runtime_message(
             response.tool_calls, provider_results

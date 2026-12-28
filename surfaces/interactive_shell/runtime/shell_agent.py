@@ -37,6 +37,7 @@ from surfaces.interactive_shell.runtime.subprocess_runner.repl_presenter import 
 from surfaces.interactive_shell.runtime.task_cancel_adapter import repl_task_cancel_ports
 from surfaces.interactive_shell.session import Session
 from surfaces.interactive_shell.ui.action_rendering import ActionRenderObserver
+from tools.interactive_shell.actions.discovery import ShellCatalog
 
 
 def _subprocess_presenter_factory(
@@ -86,6 +87,11 @@ def shell_agent_build_config(
     )
 
 
+class _ShellToolProvider(DefaultToolProvider):
+    def tool_resources(self) -> dict[str, Any]:
+        return {**super().tool_resources(), "tool_catalog_factory": ShellCatalog}
+
+
 def shell_tool_provider(
     session: Session,
     console: Console,
@@ -93,7 +99,7 @@ def shell_tool_provider(
     request_exit: Callable[[], None] | None = None,
 ) -> DefaultToolProvider:
     """The shell's tools: the harness provider with the shell's port factories."""
-    return DefaultToolProvider(
+    return _ShellToolProvider(
         session,
         console,
         request_exit=request_exit,
