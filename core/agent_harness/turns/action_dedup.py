@@ -61,6 +61,13 @@ def _action_call_fingerprint(name: str, args: Any) -> _ActionCallFingerprint:
     )
 
 
+def _cancel_key(key: _ActionCallFingerprint) -> _ActionCallFingerprint:
+    """Presentation flags cannot turn a cancelled command into a new request."""
+    if key[0] == "shell_run":
+        return (key[0], key[1].strip())
+    return key
+
+
 def with_duplicate_action_call_guard(
     base: ToolExecutionHooks | None = None,
 ) -> ToolExecutionHooks:
@@ -90,6 +97,7 @@ def with_duplicate_action_call_guard(
     last_fully_succeeded_batch: frozenset[_ActionCallFingerprint] = frozenset()
     current_batch: frozenset[_ActionCallFingerprint] = frozenset()
     batch_succeeded: set[_ActionCallFingerprint] = set()
+    cancelled: set[_ActionCallFingerprint] = set()
     has_open_batch = False
     base_before = base.before_tool_call if base is not None else None
     base_after = base.after_tool_call if base is not None else None
@@ -129,6 +137,12 @@ def with_duplicate_action_call_guard(
         # identical cli_exec in one provider response) hit batch_succeeded.
         if name in _DEDUPE_ACTION_TOOL_NAMES:
             key = _action_call_fingerprint(name, public_tool_input(request.arguments))
+            if _cancel_key(key) in cancelled:
+                return BeforeToolCallResult(
+                    blocked=True,
+                    reason="Command cancelled earlier this turn. Respect the decision and report the limitation.",
+                    metadata={"suppressed_cancelled": True},
+                )
             if key in last_fully_succeeded_batch or key in batch_succeeded:
                 return BeforeToolCallResult(
                     blocked=True,
@@ -146,12 +160,14 @@ def with_duplicate_action_call_guard(
         request: ToolExecutionRequest,
         result: ToolExecutionResult,
     ) -> ToolExecutionPatch | None:
-        if request.tool_call.name in _DEDUPE_ACTION_TOOL_NAMES and not result.is_error:
-            batch_succeeded.add(
-                _action_call_fingerprint(
-                    request.tool_call.name, public_tool_input(request.arguments)
-                )
+        if request.tool_call.name in _DEDUPE_ACTION_TOOL_NAMES:
+            key = _action_call_fingerprint(
+                request.tool_call.name, public_tool_input(request.arguments)
             )
+            if isinstance(result.details, dict) and result.details.get("cancelled") is True:
+                cancelled.add(_cancel_key(key))
+            elif not result.is_error:
+                batch_succeeded.add(key)
         if base_after is not None:
             return base_after(request, result)
         return None
@@ -161,6 +177,7 @@ def with_duplicate_action_call_guard(
         after_tool_call=after,
         on_tool_update=base_update,
         before_tool_batch=before_batch,
+        allow_parallel_batch=base.allow_parallel_batch if base is not None else None,
     )
 
 

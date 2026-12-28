@@ -104,3 +104,35 @@ def test_identical_cli_exec_twice_in_one_batch_runs_once() -> None:
     executed = _drive([[first, second]])
 
     assert executed == ["integrations verify --dry-run"]
+
+
+def test_cancelled_commands_stay_blocked_across_batches_only_for_this_turn() -> None:
+    from core.tool.execution import ToolExecutionHooks
+
+    hooks = with_duplicate_action_call_guard(
+        ToolExecutionHooks(allow_parallel_batch=lambda _: False)
+    )
+    assert hooks.allow_parallel_batch and not hooks.allow_parallel_batch([])
+    assert hooks.before_tool_call and hooks.after_tool_call and hooks.before_tool_batch
+    shell = _request("shell_run", {"command": "kubectl get pods"})
+    cli = _request("cli_exec", {"payload": "health"})
+    hooks.before_tool_batch([shell.tool_call, cli.tool_call])
+    for request in (shell, cli):
+        assert hooks.before_tool_call(request) is None
+        hooks.after_tool_call(
+            request,
+            ToolExecutionResult(
+                content="cancelled", details={"cancelled": True}, is_error=request is cli
+            ),
+        )
+        assert hooks.before_tool_call(request).blocked
+    other = _request("shell_run", {"command": "kubectl get events"})
+    hooks.before_tool_batch([other.tool_call])
+    assert hooks.before_tool_call(other) is None
+    hooks.after_tool_call(other, ToolExecutionResult(content="ok"))
+    replay = _request("shell_run", {"command": " kubectl get pods ", "quiet": True})
+    hooks.before_tool_batch([replay.tool_call, cli.tool_call])
+    for request in (replay, cli):
+        assert hooks.before_tool_call(request).metadata["suppressed_cancelled"]
+    fresh = with_duplicate_action_call_guard()
+    assert fresh.before_tool_call and fresh.before_tool_call(replay) is None
