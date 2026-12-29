@@ -185,9 +185,9 @@ def test_run_shell_command_quiet_cd_hides_cwd(
     result = run_shell_command("cd /tmp/example", _presenter(session, console), quiet=True)
 
     assert "$" not in buf.getvalue()
-    assert "/tmp/example" not in buf.getvalue()
+    assert str(Path("/tmp/example")) not in buf.getvalue()
     assert result["ok"] is True
-    assert result["response_text"] == "/tmp/example"
+    assert result["response_text"] == str(Path("/tmp/example"))
 
 
 def test_run_cd_command_reports_chdir_failure(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -248,6 +248,7 @@ def test_run_shell_command_records_when_input_is_empty() -> None:
 def test_run_claude_code_implementation_starts_tracked_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    executable = str(Path.cwd() / "claude")
     popen_calls: list[tuple[list[str], dict[str, object]]] = []
     stdin_seen: list[str | None] = []
 
@@ -257,7 +258,7 @@ def test_run_claude_code_implementation_starts_tracked_task(
                 installed=True,
                 version="1.2.3",
                 logged_in=True,
-                bin_path="/usr/local/bin/claude",
+                bin_path=executable,
                 detail="ok",
             )
 
@@ -276,7 +277,7 @@ def test_run_claude_code_implementation_starts_tracked_task(
             assert "Process auto-discovery" in prompt
             assert "Do not create a git commit" in prompt
             return CLIInvocation(
-                argv=("/usr/local/bin/claude", "-p", "--output-format", "text"),
+                argv=(executable, "-p", "--output-format", "text"),
                 stdin=prompt,
                 cwd=workspace,
                 env={"CLAUDE_TEST": "1"},
@@ -332,7 +333,7 @@ def test_run_claude_code_implementation_starts_tracked_task(
     assert len(popen_calls) == 1
     command, kwargs = popen_calls[0]
     assert command == [
-        "/usr/local/bin/claude",
+        executable,
         "-p",
         "--output-format",
         "text",
@@ -885,6 +886,11 @@ def test_start_background_cli_task_logs_failure_outcome_to_posthog(
     """
     captured: list[dict[str, object]] = []
 
+    monkeypatch.setattr(
+        "surfaces.interactive_shell.telemetry.config.read_prompt_log_settings",
+        lambda: {"posthog_enabled": True},
+    )
+    monkeypatch.setenv("OPENSRE_PROMPT_LOG_DISABLED", "0")
     monkeypatch.setenv("OPENSRE_PROMPT_LOG_REDACT", "0")
     monkeypatch.setenv("OPENSRE_PROMPT_LOG_LOCAL_DISABLED", "1")
     monkeypatch.setattr(
@@ -943,6 +949,11 @@ def test_start_background_cli_task_logs_success_outcome_to_posthog(
     """A successful background task logs its stdout outcome, not an empty reply."""
     captured: list[dict[str, object]] = []
 
+    monkeypatch.setattr(
+        "surfaces.interactive_shell.telemetry.config.read_prompt_log_settings",
+        lambda: {"posthog_enabled": True},
+    )
+    monkeypatch.setenv("OPENSRE_PROMPT_LOG_DISABLED", "0")
     monkeypatch.setenv("OPENSRE_PROMPT_LOG_REDACT", "0")
     monkeypatch.setenv("OPENSRE_PROMPT_LOG_LOCAL_DISABLED", "1")
     monkeypatch.setattr(

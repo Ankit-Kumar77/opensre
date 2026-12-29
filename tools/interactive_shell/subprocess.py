@@ -13,6 +13,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+import psutil
+
 from core.agent_harness.tools import ActionToolScope
 from tools.interactive_shell.shared import ExecutionPolicyResult
 
@@ -87,6 +89,20 @@ def _signal_child(
             proc.terminate()
 
 
+def _stop_windows_descendants(proc: subprocess.Popen[Any]) -> None:
+    """Close inherited pipe writers before terminating their Windows shell."""
+    try:
+        parent = psutil.Process(proc.pid)
+        if proc.poll() is not None:
+            return
+        children = parent.children(recursive=True)
+    except (psutil.Error, OSError):
+        return
+    for child in reversed(children):
+        with contextlib.suppress(psutil.Error, OSError):
+            child.kill()
+
+
 def terminate_child_process(proc: subprocess.Popen[Any]) -> None:
     """SIGTERM the child (and its group), then SIGKILL leftovers.
 
@@ -94,6 +110,8 @@ def terminate_child_process(proc: subprocess.Popen[Any]) -> None:
     leader exits, outlive a parent-only wait. The second signal still
     uses the snapshotted pgid so they cannot.
     """
+    if os.name == "nt" and proc.poll() is None:
+        _stop_windows_descendants(proc)
     group_pid = _process_group_leader_pid(proc)
     if proc.poll() is None:
         _signal_child(proc, forceful=False, group_pid=group_pid)

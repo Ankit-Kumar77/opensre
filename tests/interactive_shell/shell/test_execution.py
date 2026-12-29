@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import threading
 import time
+from pathlib import Path
 
+import psutil
 import pytest
 
 from tools.interactive_shell.shell.execution import (
@@ -16,12 +19,10 @@ from tools.interactive_shell.shell.parsing import parse_shell_command
 
 
 def _assert_pid_gone(pid: int, *, timeout_seconds: float = 2.0) -> None:
-    """Wait until *pid* is gone; a single ``kill(pid, 0)`` races a zombie."""
+    """Wait until *pid* is gone; process termination can be asynchronous."""
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except OSError:
+        if not psutil.pid_exists(pid):
             return
         time.sleep(0.05)
     pytest.fail(f"process {pid} still alive after cancel")
@@ -56,7 +57,6 @@ def test_execute_shell_command_reports_timeout_shell_mode() -> None:
     assert time.monotonic() - started < 5
 
 
-@pytest.mark.skipif(os.name == "nt", reason="process-group cancel is POSIX")
 def test_execute_shell_command_stops_on_cancel_and_reaps_grandchild() -> None:
     """ESC must stop shell_run immediately and kill nested OpenSRE-style children.
 
@@ -97,8 +97,16 @@ def test_execute_shell_command_stops_on_cancel_and_reaps_grandchild() -> None:
     _assert_pid_gone(grand_pid)
 
 
-def test_execute_quoted_heredoc_through_shell() -> None:
-    command = """python3 - <<'PY'
+def test_execute_quoted_heredoc_through_shell(monkeypatch: pytest.MonkeyPatch) -> None:
+    if os.name == "nt":
+        # Exercise the explicitly POSIX parse below with Git for Windows' shell.
+        shell = shutil.which("sh")
+        assert shell is not None
+        monkeypatch.setattr(
+            "tools.interactive_shell.shell.execution._shell_argv",
+            lambda command: [shell, "-c", command],
+        )
+    command = f"""'{Path(sys.executable).as_posix()}' - <<'PY'
 print("hello-heredoc")
 PY"""
     parsed = parse_shell_command(command, is_windows=False)
