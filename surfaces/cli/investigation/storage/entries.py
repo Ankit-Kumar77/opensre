@@ -147,6 +147,12 @@ class Store:
         with database(self.home) as conn:
             return self._get(conn, key)
 
+    @staticmethod
+    def _cutoff(since_days: int | None) -> str:
+        if since_days is not None and not 1 <= since_days <= 3650:
+            raise IncidentError("Choose 1 to 3650 days.")
+        return (datetime.now(UTC) - timedelta(days=since_days)).isoformat() if since_days else ""
+
     def search(
         self,
         query: str = "",
@@ -156,13 +162,12 @@ class Store:
         confirmed: bool = False,
         limit: int = 10,
         ranked: bool = False,
+        unreviewed: bool = False,
         since_days: int | None = None,
     ) -> list[Entry]:
         if not 1 <= limit <= 50 or len(query) > 256:
             raise IncidentError("Use a query of up to 256 characters and a limit of 1 to 50.")
-        if since_days is not None and not 1 <= since_days <= 3650:
-            raise IncidentError("Choose 1 to 3650 days.")
-        cutoff = (datetime.now(UTC) - timedelta(days=since_days)).isoformat() if since_days else ""
+        cutoff = self._cutoff(since_days)
         terms = _terms(query) if ranked else set()
         if ranked and not terms:
             raise IncidentError("Ranked search requires at least one word or number.")
@@ -180,6 +185,7 @@ class Store:
                 entry
                 for row in rows
                 if self._allowed(entry := self._decode(row))
+                and (not unreviewed or (entry.origin == "investigation" and entry.verdict is None))
                 and (not source or source in entry.sources)
             )
             if ranked:
@@ -235,11 +241,14 @@ class Store:
             )
             return self._get(conn, key)
 
-    def quality(self) -> dict[str, int]:
+    def quality(self, *, since_days: int | None = None) -> dict[str, int]:
         """Count human ratings only within the operator's permitted source and tool scope."""
         counts = {"accurate": 0, "incorrect": 0, "unsupported": 0, "unreviewed": 0}
         with database(self.home) as conn:
-            for row in conn.execute("SELECT * FROM entries WHERE origin='investigation'"):
+            for row in conn.execute(
+                "SELECT * FROM entries WHERE origin='investigation' AND created_utc>=?",
+                (self._cutoff(since_days),),
+            ):
                 entry = self._decode(row)
                 if self._allowed(entry):
                     counts[entry.verdict or "unreviewed"] += 1

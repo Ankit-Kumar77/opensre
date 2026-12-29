@@ -104,6 +104,19 @@ def test_scoped_review_and_retention(runner: CliRunner, tmp_path: Path) -> None:
         "unsupported": 0,
         "unreviewed": 2,
     }
+    overview = json.loads(runner.invoke(cmd, [*visible, "quality", "--rates"]).output)
+    assert overview["review_coverage"] == pytest.approx(1 / 3)
+    assert overview["reviewed_incorrect_rate"] == 1 and overview["reviewed_unsupported_rate"] == 0
+    recent = json.loads(
+        runner.invoke(cmd, [*visible, "quality", "--rates", "--since-days", "7"]).output
+    )
+    assert (
+        recent["total"] == 0
+        and recent["review_coverage"] is None
+        and recent["reviewed_accurate_rate"] is None
+    )
+    backlog = json.loads(runner.invoke(cmd, [*visible, "search", "--unreviewed"]).output)
+    assert {row["id"] for row in backlog} == {expired.id, verified.id}
     retention = [*visible, "prune", "--older-than-days", "30"]
     assert json.loads(runner.invoke(cmd, retention).output) == {"eligible": 1}
     assert store.get(expired.id)

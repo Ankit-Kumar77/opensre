@@ -98,6 +98,9 @@ def add(sources: tuple[str, ...], kind: str, title: str, body: str) -> None:
 
 
 @incidents_command.command("search")
+@click.option(
+    "--unreviewed", is_flag=True, help="Only generated reports awaiting review. Off by default."
+)
 @click.argument("query", required=False, default="")
 @click.option("--kind", type=click.Choice(KINDS), help="Optional entry type. All types by default.")
 @click.option(
@@ -121,12 +124,19 @@ def search(
     kind: str | None,
     confirmed: bool,
     limit: int,
+    unreviewed: bool,
     ranked: bool,
     since_days: int | None,
 ) -> None:
     """Find literal text or list recent entries when QUERY is omitted."""
     entries = _store(sources).search(
-        query, kind=kind, confirmed=confirmed, limit=limit, ranked=ranked, since_days=since_days
+        query,
+        kind=kind,
+        confirmed=confirmed,
+        limit=limit,
+        ranked=ranked,
+        unreviewed=unreviewed,
+        since_days=since_days,
     )
     if is_json_output():
         click.echo(
@@ -361,15 +371,39 @@ def review(sources: tuple[str, ...], entry_id: str, verdict: str) -> None:
 
 
 @incidents_command.command("quality")
+@click.option(
+    "--since-days",
+    type=click.IntRange(1, 3650),
+    help="Include reports created within this many days. All ages by default.",
+)
+@click.option(
+    "--rates", is_flag=True, help="Include review coverage and verdict fractions. Off by default."
+)
 @click.pass_obj
-def quality(sources: tuple[str, ...]) -> None:
+def quality(sources: tuple[str, ...], since_days: int | None, rates: bool) -> None:
     """Count reviewed and unreviewed reports in scope."""
-    counts = _store(sources).quality()
+    counts = _store(sources).quality(since_days=since_days)
+    result: dict[str, int | float | None] = dict(counts)
+    if rates:
+        total = sum(counts.values())
+        reviewed = total - counts["unreviewed"]
+        result.update(
+            total=total, reviewed=reviewed, review_coverage=reviewed / total if total else None
+        )
+        for verdict in ("accurate", "incorrect", "unsupported"):
+            result[f"reviewed_{verdict}_rate"] = counts[verdict] / reviewed if reviewed else None
     if is_json_output():
-        click.echo(json.dumps(counts))
+        click.echo(json.dumps(result))
     else:
-        for verdict, count in counts.items():
-            click.echo(f"{verdict} / {count}")
+        for name, value in result.items():
+            display = (
+                f"{value:.1%}"
+                if isinstance(value, float)
+                else str(value)
+                if value is not None
+                else "n/a"
+            )
+            click.echo(f"{name} / {display}")
 
 
 @incidents_command.command("prune")
