@@ -104,7 +104,7 @@ def _arrange_sync(
     events: list[str] = []
     sessions = tmp_path / "sessions"
     sessions.mkdir()
-    (sessions / "turn.jsonl").write_text('{"turn": 1}\n', encoding="utf-8")
+    (sessions / "turn.jsonl").write_bytes(b'{"turn": 1}\n')
     root = SyncRoot(name=SyncRootName.SESSIONS, path=sessions)
     store = store_type(events)
     register_store(provider, store)

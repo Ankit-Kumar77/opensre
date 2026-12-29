@@ -51,7 +51,7 @@ class ClaudeCodeJsonlSource(IncrementalJsonlSource):
 
 
 def _mangle_cwd(cwd: Path) -> str:
-    return str(cwd).replace("/", "-")
+    return cwd.as_posix().replace("/", "-").replace(":", "-")
 
 
 def _session_file_for_pid(pid: int, candidates: list[Path], project_dir: Path) -> Path | None:

@@ -125,7 +125,7 @@ class TestFirstCallResolution:
         )
 
         assert source.read_new_chunk(1234) == ""
-        with newer.open("a", encoding="utf-8") as fh:
+        with newer.open("a", encoding="utf-8", newline="") as fh:
             fh.write("after\n")
         assert source.read_new_chunk(1234) == "after\n"
 
@@ -171,7 +171,7 @@ class TestFirstCallResolution:
         )
 
         assert source.read_new_chunk(1234) == ""  # seek to mine's EOF
-        with mine.open("a", encoding="utf-8") as fh:
+        with mine.open("a", encoding="utf-8", newline="") as fh:
             fh.write("after-mine\n")
         assert source.read_new_chunk(1234) == "after-mine\n"
 
@@ -220,7 +220,7 @@ class TestIncrementalReads:
         _patch_create_time(monkeypatch, started_at)
 
         assert source.read_new_chunk(1234) == ""  # seek to EOF
-        with rollout.open("a", encoding="utf-8") as fh:
+        with rollout.open("a", encoding="utf-8", newline="") as fh:
             fh.write('{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":5}}\n')
         chunk = source.read_new_chunk(1234)
         assert chunk is not None
@@ -262,7 +262,7 @@ class TestMidnightBoundary:
         _patch_create_time(monkeypatch, started_at)
 
         assert source.read_new_chunk(1234) == ""
-        with rollout.open("a", encoding="utf-8") as fh:
+        with rollout.open("a", encoding="utf-8", newline="") as fh:
             fh.write("after\n")
         assert source.read_new_chunk(1234) == "after\n"
 

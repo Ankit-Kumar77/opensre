@@ -411,15 +411,36 @@ class TestAttachSession:
             assert b"hello" in sess.buffer.snapshot()
         assert not sess._thread.is_alive()  # noqa: SLF001 (test inspecting lifecycle)
 
-    def test_reader_follows_inode_through_rename(self, tmp_path: Path) -> None:
+    def test_reader_follows_inode_through_rename(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # logrotate-style: the path is renamed away after attach, but the
         # producer keeps writing to the original inode. The reader holds
         # a fd to that inode and must keep tailing — pathname existence
         # is intentionally not a liveness condition.
         log = tmp_path / "agent.log"
         log.write_text("")
+
+        # Model a POSIX producer and reader on Windows with share-delete handles.
+        # The reader must keep consuming the original file across a real rename.
+        def opener(path: str, flags: int) -> int:
+            if os.name != "nt":
+                return os.open(path, flags)
+            import _winapi
+            import msvcrt
+
+            access = _winapi.GENERIC_WRITE if flags & os.O_WRONLY else _winapi.GENERIC_READ
+            handle = _winapi.CreateFile(path, access, 7, 0, _winapi.OPEN_EXISTING, 0, 0)
+            return msvcrt.open_osfhandle(handle, flags & (os.O_APPEND | os.O_WRONLY) | os.O_BINARY)
+
+        from typing import BinaryIO
+
+        def open_reader(path: Path, mode: str, buffering: int) -> BinaryIO:
+            return open(path, mode, buffering=buffering, opener=opener)
+
+        monkeypatch.setattr(tail_mod, "open", open_reader, raising=False)
         with self._make_session(log) as sess:
-            with log.open("ab") as writer:
+            with open(log, "ab", opener=opener) as writer:
                 # Rename the path mid-flight; the writer fd still points
                 # to the same inode, so the next write lands where the
                 # reader is tailing.

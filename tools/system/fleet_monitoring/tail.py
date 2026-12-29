@@ -101,7 +101,7 @@ def _resolve_linux_target(pid: int) -> _ResolvedTarget:
         raise AttachUnsupportedError("stdout is a pipe; live tail not supported")
     if target.startswith("anon_inode:"):
         raise AttachUnsupportedError(f"stdout is {target}; live tail not supported")
-    if not target.startswith("/"):
+    if not target.startswith("/") and not Path(target).is_absolute():
         raise AttachUnsupportedError(f"stdout target {target!r} is not a filesystem path")
     if target.startswith(("/dev/pts/", "/dev/tty")):
         raise AttachUnsupportedError("stdout is on a terminal; live tail not supported")

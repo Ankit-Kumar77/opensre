@@ -64,7 +64,9 @@ def test_claude_code_end_to_end_renders_real_tokens_and_cost(
     fake_cwd = tmp_path / "repo"
     fake_cwd.mkdir()
     projects_root = tmp_path / "claude_projects"
-    project_dir = projects_root / str(fake_cwd).replace("/", "-")
+    project_dir = projects_root / str(fake_cwd).replace("\\", "-").replace("/", "-").replace(
+        ":", "-"
+    )
     project_dir.mkdir(parents=True)
     session = project_dir / "session-abc.jsonl"
     # Start with one historical event — the source seeks past it on
@@ -134,7 +136,7 @@ def test_claude_code_end_to_end_renders_real_tokens_and_cost(
 
     # Append a real Claude assistant turn with usage. This is the
     # delta the next sample call should pick up.
-    with session.open("a", encoding="utf-8") as fh:
+    with session.open("a", encoding="utf-8", newline="") as fh:
         fh.write(
             '{"type":"assistant","message":{"model":"claude-sonnet-4-5",'
             '"usage":{"input_tokens":200,"output_tokens":50}}}\n'
@@ -297,7 +299,7 @@ def test_codex_end_to_end_renders_real_tokens_and_cost(
     # codex-cli 0.130.0 writes — distinct from ``codex exec --json``
     # stdout). ``turn_context`` carries the model; ``event_msg`` with
     # ``payload.type == "token_count"`` carries ``last_token_usage``.
-    with rollout.open("a", encoding="utf-8") as fh:
+    with rollout.open("a", encoding="utf-8", newline="") as fh:
         fh.write(
             '{"type":"turn_context","payload":{"turn_id":"t_1","model":"gpt-5-codex"}}\n'
             '{"type":"event_msg","payload":{"type":"token_count","info":'

@@ -12,7 +12,7 @@ from tools.system.fleet_monitoring.token_sources.claude_code import ClaudeCodeJs
 
 
 def _mangled_dir(cwd: Path) -> str:
-    return str(cwd).replace("/", "-")
+    return str(cwd).replace("\\", "-").replace("/", "-").replace(":", "-")
 
 
 @pytest.fixture
@@ -184,7 +184,7 @@ class TestFirstCallResolution:
         # to *that* file and confirm the next read returns that
         # appended content (proving the newer file was picked).
         source.read_new_chunk(1234)
-        with newer.open("a", encoding="utf-8") as fh:
+        with newer.open("a", encoding="utf-8", newline="") as fh:
             fh.write("appended\n")
         assert source.read_new_chunk(1234) == "appended\n"
 
@@ -243,9 +243,9 @@ class TestFirstCallResolution:
         assert source.read_new_chunk(1111) == ""
         assert source.read_new_chunk(2222) == ""
 
-        with older.open("a", encoding="utf-8") as fh:
+        with older.open("a", encoding="utf-8", newline="") as fh:
             fh.write("older append\n")
-        with newer.open("a", encoding="utf-8") as fh:
+        with newer.open("a", encoding="utf-8", newline="") as fh:
             fh.write("newer append\n")
 
         assert source.read_new_chunk(1111) == "older append\n"
@@ -292,7 +292,7 @@ class TestIncrementalReads:
         _patch_open_files(monkeypatch, session)
 
         source.read_new_chunk(1234)  # seeks to EOF
-        with session.open("a", encoding="utf-8") as fh:
+        with session.open("a", encoding="utf-8", newline="") as fh:
             fh.write("turn2\n")
         assert source.read_new_chunk(1234) == "turn2\n"
 
@@ -332,7 +332,7 @@ class TestRotation:
         # detector resets state. Next call returns appended bytes.
         assert source.read_new_chunk(1234) == ""
 
-        with session.open("a", encoding="utf-8") as fh:
+        with session.open("a", encoding="utf-8", newline="") as fh:
             fh.write("after-reboot\n")
         assert source.read_new_chunk(1234) == "after-reboot\n"
 
@@ -358,7 +358,7 @@ class TestForget:
         source.forget(1234)
         # After forget, the next call resolves fresh. Append before
         # the next call so we can assert resolution worked.
-        with session.open("a", encoding="utf-8") as fh:
+        with session.open("a", encoding="utf-8", newline="") as fh:
             fh.write("turn3\n")
         # First call after forget seeks to EOF again (so ``turn3`` is
         # part of the historical content from this PID's view). The
