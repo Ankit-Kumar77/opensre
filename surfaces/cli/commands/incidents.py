@@ -423,17 +423,32 @@ def prune(sources: tuple[str, ...], older_than_days: int, yes: bool) -> None:
 
 
 @incidents_command.command("benchmark")
+@click.option(
+    "--baseline",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Optional previous release manifest with the same cases, expected outcomes and diagnostic scope.",
+)
 @click.argument("manifest", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.pass_obj
-def benchmark_command(sources: tuple[str, ...], manifest: Path) -> None:
+def benchmark_command(sources: tuple[str, ...], manifest: Path, baseline: Path | None) -> None:
     """Score a reviewed JSON manifest against adjacent investigation reports offline."""
     from surfaces.cli.investigation.benchmark import benchmark
 
-    result = benchmark(manifest, sources)
+    result = benchmark(manifest, sources, baseline=baseline)
     if is_json_output():
         click.echo(json.dumps(result))
     else:
         for name, value in result.items():
+            if name == "comparison":
+                click.echo("Change from baseline (candidate minus baseline)")
+                for metric, delta in value["delta"].items():
+                    display = f"{delta:+.6g}" if delta is not None else "n/a"
+                    click.echo(f"  {metric} / {display}")
+                for label in ("regressions", "improvements", "changed_failures"):
+                    click.echo(f"{label.replace('_', ' ').title()} / {len(value[label])}")
+                    for row in value[label]:
+                        click.echo(f"  {row['id']} / {row['before']} -> {row['after']}")
+                continue
             click.echo(
                 f"{name.replace('_', ' ').title()} / {value if value is not None else 'n/a'}"
             )

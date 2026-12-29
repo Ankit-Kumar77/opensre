@@ -168,6 +168,20 @@ With review required, generated reports need an `accurate` verdict. Confirming a
 
 Saved notes do not establish the cause of a new incident. Recall is explicit. Reviewed benchmark cases can evaluate RCA quality through opensre incidents benchmark. Use its --help for the required case format. Retention is controlled through opensre incidents prune and must follow the team's retention policy.
 
+### Review coverage and compare releases
+
+```bash
+opensre incidents --source kubernetes quality --rates --since-days 30
+opensre incidents --source kubernetes search --unreviewed --since-days 30 --limit 20
+opensre --json incidents --source kubernetes benchmark candidate/cases.json --baseline previous/cases.json
+```
+
+The optional `--since-days` window covers reports created in the last 1 to 3650 days. Omit it for all ages. Coverage divides the reviewed count by all accessible generated reports. Verdict rates use reviewed reports only. An empty denominator gives `null` in JSON and `n/a` in the terminal. Review a representative sample to limit bias.
+
+Keep each release manifest beside its own reviewed JSON reports. The comparison requires identical case IDs, expectations, source sets and tool sets. Independently verify the windows, read limits, model versions and incident conditions. Deltas subtract the previous result from the candidate. Rate changes are absolute fractions. Inspect individual regressions even when the total pass rate is unchanged. A changed failure is a case that failed both runs for different reasons.
+
+Exit code 0 requires all candidate cases to pass. Code 1 indicates a candidate failure. Code 2 indicates invalid inputs, mismatched cases or a policy error. No live reads or model requests are made.
+
 ## Automatic investigations
 
 An opt-in Alertmanager watcher can admit matching alerts, restrict sources and tools, investigate and store results. A listener token, network access controls and an explicitly configured running process are required.

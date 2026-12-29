@@ -221,3 +221,41 @@ def test_ranked_search_filters_before_limiting_and_never_exports_notes(
     )
     assert runner.invoke(cmd, [*base, "--ranked", "..."]).exit_code == 2
     assert wrong in runner.invoke(cmd, [*base, "checkout queue"]).output
+
+
+def test_paired_benchmark_catches_offsetting_changes_and_scope_drift(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    def manifest(name: str, success: str, ms: int) -> Path:
+        folder = tmp_path / name
+        folder.mkdir()
+        cases = []
+        for key in ("checkout", "payments"):
+            cases.append({"id": key, "expected": "cause", "correct": key == success})
+            report = {
+                "scope": {"sources": ["kubernetes"], "tools": ["kubernetes_list_pods"]},
+                "status": "reported",
+                "reads_used": 2,
+                "assessment": {"summary": "private", "probable_cause": "private cause"},
+                "metrics": {"duration_ms": ms, "rca_decision": "probable"},
+            }
+            (folder / f"{key}.json").write_text(json.dumps(report))
+        path = folder / "cases.json"
+        path.write_text(json.dumps(cases))
+        return path
+
+    old = manifest("prior", "checkout", 100)
+    new = manifest("current", "payments", 75)
+    args = ["benchmark", str(new), "--baseline", str(old)]
+    result = runner.invoke(incidents.incidents_command, args)
+    assert result.exit_code == 1 and "private" not in result.output, result.output
+    compare = json.loads(result.output)["comparison"]
+    assert compare["delta"]["pass_rate"] == 0 and compare["delta"]["p95_duration_ms"] == -25
+    assert compare["delta"]["false_positive_rate"] is None
+    assert [c["id"] for c in compare["regressions"]] == ["checkout"]
+    assert [c["id"] for c in compare["improvements"]] == ["payments"]
+    path = old.parent / "payments.json"
+    path.write_text(path.read_text().replace("kubernetes_list_pods", "kubernetes_get_events"))
+    assert runner.invoke(incidents.incidents_command, args).exit_code == 2
+    old.write_text(json.dumps(json.loads(old.read_text())[:1]))
+    assert runner.invoke(incidents.incidents_command, args).exit_code == 2

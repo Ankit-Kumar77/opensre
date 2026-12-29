@@ -96,6 +96,20 @@ uv run --frozen opensre --json incidents --source kubernetes benchmark cases.jso
 
 Exit code 0 means all labeled cases passed, 1 means at least one missed expectation or failed run, and 2 indicates an input or policy error. Rates are fractions, with null for an absent denominator. Known-cause recall uses all expected-cause cases. The false-positive rate uses all abstention cases. Review failed runs separately. Duration p95 uses the nearest rank. Scores depend on the supplied labels and reports. They do not independently verify the facts.
 
+### Review coverage and compare releases
+
+```bash
+opensre incidents --source kubernetes quality --rates --since-days 30
+opensre incidents --source kubernetes search --unreviewed --since-days 30 --limit 20
+opensre --json incidents --source kubernetes benchmark candidate/cases.json --baseline previous/cases.json
+```
+
+The optional `--since-days` window covers reports created in the last 1 to 3650 days. Omit it for all ages. Coverage divides the reviewed count by all accessible generated reports. Verdict rates use reviewed reports only. An empty denominator gives `null` in JSON and `n/a` in the terminal. Review a representative sample to limit bias.
+
+Keep each release manifest beside its own reviewed JSON reports. The comparison requires identical case IDs, expectations, source sets and tool sets. Independently verify the windows, read limits, model versions and incident conditions. Deltas subtract the previous result from the candidate. Rate changes are absolute fractions. Inspect individual regressions even when the total pass rate is unchanged. A changed failure is a case that failed both runs for different reasons.
+
+Exit code 0 requires all candidate cases to pass. Code 1 indicates a candidate failure. Code 2 indicates invalid inputs, mismatched cases or a policy error. No live reads or model requests are made.
+
 ## Incident memory and knowledge base
 
 Saving and recall are opt-in. The `incidents` commands other than `watch` work locally without connecting to a diagnostic service or calling a model. They use a separate SQLite file at `$OPENSRE_HOME/incident-memory/incidents.sqlite3` (normally `~/.opensre-custom/incident-memory/incidents.sqlite3` in a terminal). Incident records are separate from chat memory and the session sync directory. Use a different home for each trust boundary. Limit file access to authorized operators and protect backups. **The database is plaintext.**

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -53,7 +54,19 @@ def _load(path: Path) -> Any:
     return json.loads(payload)
 
 
-def benchmark(path: Path, sources: tuple[str, ...]) -> dict[str, Any]:
+@dataclass(frozen=True)
+class _Outcome:
+    expected: str
+    sources: frozenset[str]
+    tools: frozenset[str]
+    category: str
+
+    @property
+    def passed(self) -> bool:
+        return self.category in {"correct_causes", "correct_abstentions"}
+
+
+def _score(path: Path, sources: tuple[str, ...]) -> tuple[dict[str, Any], dict[str, _Outcome]]:
     """Use all cases as the denominator, including failures and missing evidence."""
     policy = load_policy()
     allowed = memory_sources(policy, sources)
@@ -65,6 +78,7 @@ def benchmark(path: Path, sources: tuple[str, ...]) -> dict[str, Any]:
         raise ScopeError(
             "Use a JSON list of 1 to 100 distinct reviewed case IDs and expectations."
         ) from exc
+    outcomes: dict[str, _Outcome] = {}
     durations = []
     counts = {
         "correct_causes": 0,
@@ -108,13 +122,17 @@ def benchmark(path: Path, sources: tuple[str, ...]) -> dict[str, Any]:
         durations.append(run.metrics.duration_ms)
         reads += run.reads_used
         if run.status != "reported":
-            counts["failed_runs"] += 1
+            category = "failed_runs"
         elif case.expected == "abstain":
-            counts["false_positives" if cause else "correct_abstentions"] += 1
+            category = "false_positives" if cause else "correct_abstentions"
         elif not cause:
-            counts["missed_causes"] += 1
+            category = "missed_causes"
         else:
-            counts["correct_causes" if case.correct else "wrong_causes"] += 1
+            category = "correct_causes" if case.correct else "wrong_causes"
+        counts[category] += 1
+        outcomes[case.id] = _Outcome(
+            case.expected, frozenset(run.scope.sources), frozenset(run.scope.tools), category
+        )
     total = len(cases)
     passed = counts["correct_causes"] + counts["correct_abstentions"]
     return {
@@ -127,4 +145,52 @@ def benchmark(path: Path, sources: tuple[str, ...]) -> dict[str, Any]:
         else None,
         "p95_duration_ms": sorted(durations)[math.ceil(total * 0.95) - 1],
         "mean_reads": reads / total,
+    }, outcomes
+
+
+def benchmark(
+    path: Path, sources: tuple[str, ...], *, baseline: Path | None = None
+) -> dict[str, Any]:
+    """Compare reviewed outcomes without copying assessment text into the results."""
+    result, current = _score(path, sources)
+    if baseline is None:
+        return result
+    previous, prior = _score(baseline, sources)
+    if current.keys() != prior.keys():
+        raise ScopeError("Release comparison requires identical case IDs.")
+    improved = []
+    regressed = []
+    changed_failures = []
+    for key in sorted(current):
+        old, new = prior[key], current[key]
+        if old.expected != new.expected or old.sources != new.sources or old.tools != new.tools:
+            raise ScopeError(
+                "Release comparison requires matching expectations, sources and tools for each case."
+            )
+        if old.category == new.category:
+            continue
+        change = {"id": key, "before": old.category, "after": new.category}
+        if new.passed:
+            improved.append(change)
+        elif old.passed:
+            regressed.append(change)
+        else:
+            changed_failures.append(change)
+    deltas = {
+        k: result[k] - previous[k] if previous[k] is not None else None
+        for k in (
+            "pass_rate",
+            "known_cause_recall",
+            "false_positive_rate",
+            "p95_duration_ms",
+            "mean_reads",
+            "failed_runs",
+        )
     }
+    result["comparison"] = {
+        "delta": deltas,
+        "regressions": regressed,
+        "improvements": improved,
+        "changed_failures": changed_failures,
+    }
+    return result
