@@ -482,15 +482,6 @@ def test_soak_sigkill_while_holding_the_lock_strands_nothing(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "#5750: a crash leaves a record with no trailing newline, and the next "
-        "append is concatenated onto it. That fuses both records into one "
-        "unparseable line, so the post-crash turn is invisible to every reader. "
-        "Strict, so this flips to a failure the moment #5750 is fixed."
-    ),
-)
 def test_soak_write_after_a_torn_tail_is_not_swallowed(soak_home: Path) -> None:
     """Case 3, deterministic half: the record after a torn tail must survive.
 

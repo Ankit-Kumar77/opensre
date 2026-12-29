@@ -363,3 +363,22 @@ def test_cold_leaf_scan_skips_trailing_trace_spans(
     question = next(r for r in records if r.get("role") == "user")
     answer = next(r for r in records if r.get("role") == "assistant")
     assert answer["parent_id"] == question["id"]
+
+
+def test_resume_keeps_valid_turns_around_an_interrupted_utf8_write() -> None:
+    from core.agent_harness.session.persistence.jsonl_repo import JsonlSessionRepo
+
+    session = _session()
+    store = JsonlSessionStore()
+    store.open_session(session)
+    store.append_message(session.session_id, role="user", content="before")
+    path = session_path(session.session_id)
+    with path.open("ab") as stream:
+        stream.write(b'{"type":"message","content":"\xe2\x82')
+    original = path.read_bytes()
+    store.append_message(session.session_id, role="assistant", content="after")
+    store.flush(session)
+    assert path.read_bytes().startswith(original)
+    data = JsonlSessionRepo().load_session(session.session_id)
+    assert data is not None
+    assert data["cli_agent_messages"] == [("user", "before"), ("assistant", "after")]
