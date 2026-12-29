@@ -24,12 +24,9 @@ def _record_resume_slash(
     args: list[str],
     *,
     ok: bool = True,
-    picked_id: str | None = None,
 ) -> None:
     """Record /resume in the active session file after identity is settled."""
-    if picked_id:
-        text = f"/resume {picked_id[:8]}"
-    elif args:
+    if args:
         text = f"/resume {' '.join(args)}"
     else:
         text = "/resume"
@@ -41,10 +38,12 @@ def _interactive_resume_menu(session: Session, console: Console) -> bool:
     from core.agent_harness.spi.defaults import default_session_repo
 
     entries = [
-        e for e in default_session_repo().load_recent(10) if e["session_id"] != session.session_id
+        e
+        for e in default_session_repo().load_recent(20)
+        if e["session_id"] != session.session_id and e.get("resumable", True)
     ]
     if not entries:
-        console.print(f"[{DIM}]No previous sessions to resume.[/]")
+        console.print(f"[{DIM}]No saved conversations to resume in recent sessions.[/]")
         return True
 
     choices: list[tuple[str, str]] = []
@@ -62,8 +61,7 @@ def _interactive_resume_menu(session: Session, console: Console) -> bool:
         return True
 
     slash_command = f"/resume {picked[:8]}"
-    if not _do_resume(picked, session, console, slash_command=slash_command):
-        _record_resume_slash(session, [], picked_id=picked, ok=False)
+    _do_resume(picked, session, console, slash_command=slash_command)
     return True
 
 
@@ -88,13 +86,9 @@ def _apply_resume_data(
             f"[{DIM}]session {short_id} has no conversation to resume "
             "(no chat turns or context found).[/]"
         )
-        if not data.get("turn_details") and not has_snapshot:
-            console.print(
-                f"[{DIM}]tip: turn_detail records are only written when prompt logging is enabled.[/]"
-            )
         if slash_command:
             session.record("slash", slash_command, ok=False)
-        return True
+        return False
 
     existing = session.agent.messages
     if existing:
@@ -159,12 +153,16 @@ def _lookup_resume_session_data(
 
     repo = default_session_repo()
     data = repo.load_session(prefix)
-    if data is None and len(prefix) >= 3:
+    if data is not None:
+        return data
+    n = repo.count_prefix_matches(prefix)
+    if n == 0 and len(prefix) >= 3:
         candidates = [
             e
             for e in repo.load_recent(20)
             if prefix.lower() in (e.get("name") or "").lower()
             and e["session_id"] != session.session_id
+            and e.get("resumable", True)
         ]
         if len(candidates) == 1:
             data = repo.load_session(candidates[0]["session_id"])
@@ -178,7 +176,6 @@ def _lookup_resume_session_data(
     if data is not None:
         return data
 
-    n = repo.count_prefix_matches(prefix)
     if n > 1:
         console.print(
             f"[{WARNING}]ambiguous prefix '{escape(prefix)}' matches {n} sessions — "
@@ -199,6 +196,8 @@ def _do_resume(
     """Load session by ID prefix and restore context into the running session."""
     data = _lookup_resume_session_data(prefix, session, console)
     if data is None:
+        if slash_command:
+            session.record("slash", slash_command, ok=False)
         return False
     return _apply_resume_data(data, session, console, slash_command=slash_command)
 
@@ -224,7 +223,11 @@ def _cmd_resume(session: Session, console: Console, args: list[str]) -> bool:
         _record_resume_slash(session, args)
         return True
 
-    prefix = args[0].strip()
+    prefix = " ".join(args).strip()
+    if not prefix:
+        console.print(f"[{ERROR}]Provide a session ID or name.[/]")
+        _record_resume_slash(session, args, ok=False)
+        return True
     session_prefix = prefix.split(":", 1)[0]
 
     if session.session_id.startswith(session_prefix) and ":" not in prefix:
@@ -235,11 +238,5 @@ def _cmd_resume(session: Session, console: Console, args: list[str]) -> bool:
         _record_resume_slash(session, args)
         return True
 
-    data = _lookup_resume_session_data(prefix, session, console)
-    if data is None:
-        _record_resume_slash(session, args, ok=False)
-        return True
-
-    slash_command = f"/resume {' '.join(args)}" if args else "/resume"
-    _apply_resume_data(data, session, console, slash_command=slash_command)
+    _do_resume(prefix, session, console, slash_command=f"/resume {prefix}")
     return True

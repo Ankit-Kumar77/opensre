@@ -105,6 +105,8 @@ class JsonlSessionRepo:
     ) -> dict[str, Any]:
         leaf = next((rec for rec in reversed(entries) if rec.get("type") == "leaf"), None)
         total_turns = _count_turns(entries)
+        leaf_id = _resolve_entry_id(entries, None)
+        branch = _branch_to(entries, leaf_id)
         return {
             "session_id": str(header.get("id") or path.stem),
             "name": storage_paths.derive_name(_records_to_lines([header, *entries])),
@@ -122,7 +124,10 @@ class JsonlSessionRepo:
                 )
                 for rec in entries
             ),
-            "leaf_id": _resolve_entry_id(entries, None),
+            "leaf_id": leaf_id,
+            "resumable": bool(
+                _messages_for_branch(branch) or _accumulated_context_for_branch(branch)
+            ),
         }
 
 

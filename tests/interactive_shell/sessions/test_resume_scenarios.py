@@ -253,6 +253,49 @@ class TestResumeScenarioMatrix:
         assert not starter_path.exists()
         assert session.session_id == target_id
 
+    def test_resume_uses_all_words_and_keeps_ambiguous_matches_in_place(
+        self, isolated_sessions: Path
+    ) -> None:
+        target = "abcd1234-5555-6666-7777-888899990000"
+        _write_finalized_session(isolated_sessions, target, chat_text="inspect checkout pods")
+        _write_finalized_session(
+            isolated_sessions, "abcd1234-1111-2222-3333-444455556666", chat_text="inspect api pods"
+        )
+        session = Session()
+        _open_current(session)
+        initial = session.session_id
+        console, buf = _capture()
+        dispatch_slash("/resume abcd1234", session, console)
+        assert session.session_id == initial
+        assert "ambiguous" in buf.getvalue()
+        dispatch_slash("/resume inspect checkout", session, console)
+        assert session.session_id == target
+        assert session.agent.messages[0] == ("user", "inspect checkout pods")
+
+    def test_resume_picker_excludes_command_only_sessions(
+        self, isolated_sessions: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from surfaces.interactive_shell.command_registry.session_cmds import resume
+
+        target = "aaaa1111-2222-3333-4444-555566667777"
+        _write_finalized_session(isolated_sessions, target)
+        empty = Session()
+        _open_current(empty)
+        empty.record("slash", "/help")
+        SessionState.flush(empty)
+        session = Session()
+        _open_current(session)
+        console, _ = _capture()
+
+        def choose(*, choices: list[tuple[str, str]], **_kwargs: object) -> str:
+            assert [key for key, _ in choices] == [target, "done"]
+            return target
+
+        monkeypatch.setattr(resume, "repl_tty_interactive", lambda: True)
+        monkeypatch.setattr(resume, "repl_choose_one", choose)
+        dispatch_slash("/resume", session, console)
+        assert session.session_id == target
+
     def test_scenario_resume_by_name_substring(self, isolated_sessions: Path) -> None:
         target_id = "dddd4444-5555-6666-7777-888899990000"
         _write_finalized_session(isolated_sessions, target_id, chat_text="investigate OOM killer")
@@ -350,6 +393,12 @@ class TestResumeScenarioMatrix:
 
         assert session.session_id == current_id
         assert "no conversation to resume" in buf.getvalue()
+        from surfaces.interactive_shell.command_registry.session_cmds.resume import (
+            resume_session_by_prefix,
+        )
+
+        assert not resume_session_by_prefix(empty_id, session, console)
+        assert session.session_id == current_id
 
     def test_scenario_chain_resume_two_targets(
         self,
