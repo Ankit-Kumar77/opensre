@@ -473,7 +473,7 @@ def test_tool_detail_watcher_disables_terminal_output_discard(
     monkeypatch.setattr(output_toggles.sys, "stdout", _TTY())
     monkeypatch.setattr(output_toggles, "select", _Select)
     monkeypatch.setattr(output_toggles, "termios", _Termios)
-    monkeypatch.setattr(output_toggles.os, "fpathconf", lambda _fd, _name: 0)
+    monkeypatch.setattr(output_toggles.os, "fpathconf", lambda _fd, _name: 0, raising=False)
 
     watcher = output.ToolDetailToggleWatcher(lambda: None)
     watcher.start()
@@ -533,7 +533,7 @@ def test_tool_detail_watcher_stop_restores_canonical_echo(
     monkeypatch.setattr(output_toggles.sys, "stdout", _TTY())
     monkeypatch.setattr(output_toggles, "select", _Select)
     monkeypatch.setattr(output_toggles, "termios", _Termios)
-    monkeypatch.setattr(output_toggles.os, "fpathconf", lambda _fd, _name: 0)
+    monkeypatch.setattr(output_toggles.os, "fpathconf", lambda _fd, _name: 0, raising=False)
     monkeypatch.setattr(key_reader, "termios", _Termios, raising=False)
     monkeypatch.setattr(key_reader.sys, "stdin", _TTY())
 

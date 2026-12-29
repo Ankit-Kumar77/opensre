@@ -118,7 +118,14 @@ def test_print_repl_renderable_keeps_truecolor_and_crlf(monkeypatch: pytest.Monk
 
     fake = _FakeStdout()
     monkeypatch.setattr("surfaces.shared.terminal.components.rendering.sys.stdout", fake)
-    console = Console(file=fake, force_terminal=True, highlight=False, color_system="truecolor")
+    console = Console(
+        file=fake,
+        force_terminal=True,
+        highlight=False,
+        color_system="truecolor",
+        legacy_windows=False,
+        no_color=False,
+    )
     monkeypatch.setattr(console, "file", fake)
 
     print_repl_renderable(console, Group(Text("Plan complete"), Text("  ✓ step", style="#6E6E6E")))

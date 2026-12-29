@@ -99,6 +99,9 @@ def _write_repl_tty_buffered(
     # on a truecolor terminal (Rich would otherwise re-detect from the env).
     buf_console = Console(
         file=buf,
+        # StringIO consumes ANSI, never native Win32 console operations.
+        legacy_windows=False,
+        no_color=console.no_color,
         force_terminal=True,
         highlight=False,
         width=width,

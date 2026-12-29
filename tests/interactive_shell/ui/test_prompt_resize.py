@@ -8,8 +8,11 @@ from dataclasses import dataclass
 from typing import Any
 from unittest.mock import MagicMock
 
+from prompt_toolkit.application import create_app_session
+from prompt_toolkit.input import DummyInput
 from prompt_toolkit.layout.containers import HSplit, VerticalAlign, Window
 from prompt_toolkit.layout.layout import Layout
+from prompt_toolkit.output import DummyOutput
 from prompt_toolkit.output.base import Size
 from prompt_toolkit.output.vt100 import Vt100_Output
 
@@ -34,7 +37,8 @@ class _Screen:
 
 def test_prompt_root_hsplit_is_top_aligned_not_justify() -> None:
     async def _run() -> None:
-        ps = build_prompt_session()
+        with create_app_session(input=DummyInput(), output=DummyOutput()):
+            ps = build_prompt_session()
         root = ps.app.layout.container
         assert isinstance(root, HSplit)
         assert root.align is VerticalAlign.TOP
