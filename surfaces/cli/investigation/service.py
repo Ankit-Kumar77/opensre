@@ -13,7 +13,7 @@ from core.agent_harness.runtime import (
     build_agent,
     default_llm_factory,
 )
-from core.agent_harness.turns.host_cancel import cancel_tool_resources
+from core.agent_harness.spi.cancel import cancel_tool_resources
 from core.domain.correlation.incident_timeline import IncidentTimeline
 from core.tool import ToolExecutionHooks
 from integrations.metrics_resilience import metrics_budget

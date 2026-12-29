@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from core.domain.types.tools import ToolSurface
-from core.tool import RegisteredTool, SideEffectLevel
-from core.tool.contracts import RuntimeTool
+from core.tool import RegisteredTool, RuntimeTool, SideEffectLevel
 from core.tool_framework.utils import object_schema, string_property
 
 _PAGE = 6
