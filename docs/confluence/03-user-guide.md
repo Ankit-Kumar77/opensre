@@ -40,6 +40,24 @@ Run /help for installed shell commands. Run opensre --help outside the shell for
 
 General chat approval controls are separate from investigation policy. Review /auto and /trust at session start rather than assuming a default.
 
+## Resume or remove a saved chat
+
+Run `/sessions` inside OpenSRE and note the session ID. Type `/resume` to pick a recent conversation or `/resume ID_PREFIX` to open one directly. Use more ID characters if the prefix is ambiguous. For example, `/resume checkout latency` matches the full phrase in recent session names. Use an ID for older sessions. The picker excludes sessions with no saved messages or context. Look for the `resumed session` message and confirm the `(current)` marker in `/sessions`.
+
+`/clear` clears the display. `/history clear` clears prompt history. Neither removes a saved chat transcript. To remove one transcript, close any session using it with `/exit`. Run the following in the same Linux or macOS virtual environment, under the same user and with the same `OPENSRE_HOME` setting.
+
+```bash
+sessions_dir="$(python -c 'from core.agent_harness.session.persistence.paths import sessions_dir; print(sessions_dir().resolve())')" && ls -1 "$sessions_dir"
+```
+
+Match the ID to exactly one full filename. Replace `FULL_SESSION_ID` below with that full ID. Review the path at the confirmation prompt before accepting. Omit wildcards.
+
+```bash
+rm -i -- "${sessions_dir:?}/FULL_SESSION_ID.jsonl"
+```
+
+This permanently removes one local transcript. Reopen the CLI and run `/sessions` to verify. Saved incident records, exported reports, memory, prompt history and backups are separate. Follow your retention policy for each.
+
 ## Investigate using local tools
 
 Example request in interactive chat:
