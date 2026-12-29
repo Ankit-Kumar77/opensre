@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    from core.domain.correlation.incident_timeline import Event
+from core.domain.correlation.incident_event import Event
 
 
 def _span(group: list[Event]) -> float:

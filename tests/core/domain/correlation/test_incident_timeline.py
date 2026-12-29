@@ -2,7 +2,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from core.domain.correlation.incident_timeline import IncidentTimeline, Signal, event_time
+from core.domain.correlation.incident_event import Signal
+from core.domain.correlation.incident_timeline import IncidentTimeline, event_time
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -133,3 +134,19 @@ def test_group_priority_and_bounds() -> None:
         for source in ("loki", "tempo", "grafana"):
             separate.add(source, source, points)
         assert not separate.groups()
+
+
+def test_group_keeps_partial_evidence_and_operator_attribution_in_time_order() -> None:
+    timeline = IncidentTimeline(NOW, NOW + timedelta(seconds=60))
+    timeline.add("E1", "metrics", [Signal(NOW + timedelta(seconds=60), "sample", service="api")])
+    timeline.add("E2", "logs", [Signal(NOW, "log", service="api", configured_service=True)])
+    timeline.add(
+        "E3", "alerts", [Signal(NOW + timedelta(seconds=10), "alert", service="api")], partial=True
+    )
+    report = timeline.report()
+    (group,) = report["groups"]
+    assert group["events"] == [event["id"] for event in report["events"]] == ["T2", "T3", "T1"]
+    assert group["evidence"] == ["E2", "E3", "E1"]
+    assert group["partial_evidence"] == ["E3"]
+    assert group["operator_service_evidence"] == ["E2"]
+    assert report["events"][0]["service_origin"] == "operator"

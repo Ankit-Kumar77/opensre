@@ -7,7 +7,8 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from core.domain.correlation.incident_timeline import Signal, event_time
+from core.domain.correlation.incident_event import Signal
+from core.domain.correlation.incident_timeline import event_time
 
 Row = dict[str, Any]
 
