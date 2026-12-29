@@ -13,10 +13,9 @@ import time
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
-import psutil
-
 from core.agent_harness.tools import ActionToolScope
 from tools.interactive_shell.shared import ExecutionPolicyResult
+from tools.system.fleet_monitoring.probe import PROCESS_ERROR, process
 
 # --- constants ---
 
@@ -92,14 +91,16 @@ def _signal_child(
 def _stop_windows_descendants(proc: subprocess.Popen[Any]) -> None:
     """Close inherited pipe writers before terminating their Windows shell."""
     try:
-        parent = psutil.Process(proc.pid)
+        parent = process(proc.pid)
         if proc.poll() is not None:
             return
         children = parent.children(recursive=True)
-    except (psutil.Error, OSError):
+    except PROCESS_ERROR:
+        return
+    except OSError:
         return
     for child in reversed(children):
-        with contextlib.suppress(psutil.Error, OSError):
+        with contextlib.suppress(*PROCESS_ERROR, OSError):
             child.kill()
 
 

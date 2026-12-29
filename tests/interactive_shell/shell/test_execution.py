@@ -9,20 +9,20 @@ import threading
 import time
 from pathlib import Path
 
-import psutil
 import pytest
 
 from tools.interactive_shell.shell.execution import (
     execute_shell_command,
 )
 from tools.interactive_shell.shell.parsing import parse_shell_command
+from tools.system.fleet_monitoring.probe import pid_exists
 
 
 def _assert_pid_gone(pid: int, *, timeout_seconds: float = 2.0) -> None:
     """Wait until *pid* is gone; process termination can be asynchronous."""
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
-        if not psutil.pid_exists(pid):
+        if not pid_exists(pid):
             return
         time.sleep(0.05)
     pytest.fail(f"process {pid} still alive after cancel")

@@ -101,7 +101,7 @@ SPI_ROLE_NAMES: dict[str, frozenset[str]] = {
             "withhold_capabilities",
         }
     ),
-    "cancel": frozenset({"ensure_turn_cancel", "host_cancel_requested"}),
+    "cancel": frozenset({"cancel_tool_resources", "ensure_turn_cancel", "host_cancel_requested"}),
     "accounting": frozenset(
         {
             "DefaultTurnAccounting",
