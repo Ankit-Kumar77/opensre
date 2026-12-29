@@ -15,6 +15,9 @@ class VictoriaMetricsRangeTool(BaseTool):
     """Query historical VictoriaMetrics time series using MetricsQL, with UTC sample timestamps."""
 
     name = "victoriametrics_query_range"
+    use_cases = [
+        "Compare time series across the incident window to locate the start and duration of a change."
+    ]
     source = "victoriametrics"
     description = (
         "Query historical VictoriaMetrics time series using MetricsQL, with UTC sample timestamps."
@@ -77,6 +80,9 @@ class VictoriaMetricsLookupTool(VictoriaMetricsRangeTool):
     """Discover metrics before querying or compare current and offset expressions."""
 
     name = "victoriametrics_lookup"
+    use_cases = [
+        "Find available metrics and labels or check an instant value before choosing a range query."
+    ]
     description = "Discover metric names, label names or scoped label values using an optional series selector. For instant, supply a MetricsQL query. Use offset for comparisons."
     input_schema = {
         "type": "object",

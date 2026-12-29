@@ -10,6 +10,7 @@ from integrations.kubernetes.client import KubernetesClient
 
 class KubernetesCapacityTool(BaseTool):
     name = "kubernetes_capacity"
+    use_cases = ["Check autoscaling conditions or storage claims when pods cannot scale or start."]
     source = "kubernetes"
     description = "Inspect HPA replica targets and scaling conditions or PVC binding and capacity in the configured namespace."
     requires = ["kubernetes"]

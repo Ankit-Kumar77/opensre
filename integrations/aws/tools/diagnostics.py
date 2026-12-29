@@ -47,6 +47,9 @@ class EC2Status(_ScopedRead, BaseTool):
     source = "aws"
     surfaces = (ToolSurface.ACTION, ToolSurface.CHAT)
     name = "aws_ec2_status"
+    use_cases = [
+        "Check an unreachable instance for failed host or guest checks and scheduled maintenance."
+    ]
     kind = "ec2"
     description = "Read the configured EC2 instance state, system and instance status checks and scheduled event codes."
 
@@ -55,6 +58,7 @@ class EKSHealth(_ScopedRead, BaseTool):
     source = "aws"
     surfaces = (ToolSurface.ACTION, ToolSurface.CHAT)
     name = "aws_eks_health"
+    use_cases = ["Check control plane issues when Kubernetes API access degrades."]
     kind = "eks"
     description = "Check the selected EKS control plane, Kubernetes version and cluster issue codes. Workloads require separate evidence."
 
@@ -63,6 +67,9 @@ class RDSHealth(_ScopedRead, BaseTool):
     source = "aws"
     surfaces = (ToolSurface.ACTION, ToolSurface.CHAT)
     name = "aws_rds_health"
+    use_cases = [
+        "Investigate database availability, pending modifications or replica state changes."
+    ]
     kind = "rds"
     description = "Check the selected RDS instance status, database engine, pending changes count and replica states."
 
@@ -71,6 +78,7 @@ class TargetHealth(_ScopedRead, BaseTool):
     source = "aws"
     surfaces = (ToolSurface.ACTION, ToolSurface.CHAT)
     name = "aws_target_health"
+    use_cases = ["Identify unhealthy load balancer targets and their reported health reasons."]
     kind = "elbv2"
     description = (
         "Count registered targets by health and reason for one selected ELBv2 target group."
@@ -81,6 +89,7 @@ class ScalingHealth(_ScopedRead, BaseTool):
     source = "aws"
     surfaces = (ToolSurface.ACTION, ToolSurface.CHAT)
     name = "aws_scaling_health"
+    use_cases = ["Investigate a gap between desired Auto Scaling capacity and healthy members."]
     kind = "autoscaling"
     description = "Compare Auto Scaling capacity settings with member lifecycle and health counts. Capacity units may differ from instance counts."
 
@@ -96,6 +105,7 @@ class AlarmState(_ScopedRead, BaseTool):
     source = "aws"
     surfaces = (ToolSurface.ACTION, ToolSurface.CHAT)
     name = "aws_alarm_state"
+    use_cases = ["Verify whether the configured CloudWatch alarm is still firing or lacks data."]
     kind = "cloudwatch"
     evidence_type = EvidenceType.EVENTS
     description = "Read the current state of the configured CloudWatch metric alarm. A state update may occur without a transition."
@@ -106,6 +116,7 @@ class ResourceActivity(_ScopedRead, BaseTool):
     source = "aws"
     surfaces = (ToolSurface.ACTION, ToolSurface.CHAT)
     name = "aws_resource_activity"
+    use_cases = ["Compare recorded CloudTrail change attempts with the incident timeline."]
     kind = "cloudtrail"
     evidence_type = EvidenceType.EVENTS
     description = (

@@ -9,6 +9,7 @@ from integrations.elasticsearch._client import make_client
 
 class ElasticsearchHealthTool(BaseTool):
     name = "elasticsearch_cluster_health"
+    use_cases = ["Check for unassigned shards or a cluster backlog when search or indexing slows."]
     source = "elasticsearch"
     description = "Read Elasticsearch or OpenSearch cluster health, node counts, pending tasks and shard allocation counters. Requires cluster monitoring access."
     requires = ["opensearch"]

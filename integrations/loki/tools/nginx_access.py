@@ -12,6 +12,9 @@ class LokiNginxAccess(BaseTool):
     """Read an operator-scoped sample of NGINX access logs."""
 
     name = "loki_nginx_access"
+    use_cases = [
+        "Compare sampled NGINX response codes and upstream times for slow or failing requests."
+    ]
     source = "loki"
     description = (
         "Use only for NGINX JSON access logs in the configured Loki stream. "

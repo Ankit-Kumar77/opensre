@@ -11,6 +11,9 @@ class LokiLogs(BaseTool):
     """Fetch recent scoped log records for incident investigation."""
 
     name = "loki_logs"
+    use_cases = [
+        "Inspect recent application error lines within the configured stream and pod labels."
+    ]
     source = "loki"
     description = (
         "Read recent Loki log lines, newest first, within the operator's fixed stream labels. "
