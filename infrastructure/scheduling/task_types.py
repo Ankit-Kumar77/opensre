@@ -10,7 +10,6 @@ The persistent registry that stores and rehydrates these records lives in
 from __future__ import annotations
 
 import contextlib
-import os
 import threading
 import time
 from collections.abc import Callable
@@ -18,6 +17,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from subprocess import Popen
 from typing import Any
+
+from config.runtime_metadata.probes import process_exists
 
 
 class TaskStatus(StrEnum):
@@ -145,7 +146,7 @@ class TaskRecord:
                 or self._process is not None
             ):
                 return
-            if self.pid is not None and _process_alive(self.pid):
+            if self.pid is not None and process_exists(self.pid):
                 return
             self.status = TaskStatus.COMPLETED
             self.result = self.result or "process exited while shell was closed"
@@ -202,18 +203,6 @@ class TaskRecord:
             return
         with self._lock:
             self.progress = line
-
-
-def _process_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
 
 
 __all__ = ["TaskKind", "TaskRecord", "TaskStatus"]

@@ -10,48 +10,18 @@ from __future__ import annotations
 import logging
 import os
 import signal
-import sys
 import time
 from dataclasses import dataclass
 
-logger = logging.getLogger(__name__)
+from config.runtime_metadata.probes import process_exists
 
-# ``os.kill(pid, 0)`` on Windows raises ``OSError`` (WinError 87) for invalid PIDs
-# instead of ``ProcessLookupError``.
-_WIN_ERR_INVALID_PARAMETER = 87
+logger = logging.getLogger(__name__)
 
 # Default grace period between SIGTERM and SIGKILL escalation.
 DEFAULT_GRACE_SECONDS: float = 5.0
 
 # Polling interval while waiting for the process to exit after SIGTERM.
 _POLL_INTERVAL: float = 0.1
-
-
-def _pid_alive(pid: int) -> bool:
-    """Return True if *pid* still exists (works on Unix and macOS)."""
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        # Process exists but we lack permission — treat as alive.
-        return True
-    except OSError as exc:
-        if sys.platform == "win32" and getattr(exc, "winerror", None) == _WIN_ERR_INVALID_PARAMETER:
-            return False
-        raise
-
-
-def _assert_target_pid_exists(pid: int) -> None:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        raise
-    except OSError as exc:
-        if sys.platform == "win32" and getattr(exc, "winerror", None) == _WIN_ERR_INVALID_PARAMETER:
-            raise ProcessLookupError(pid) from exc
-        raise
 
 
 @dataclass(frozen=True)
@@ -72,7 +42,8 @@ def terminate(pid: int, *, grace_s: float = DEFAULT_GRACE_SECONDS) -> TerminateR
     Raises ``PermissionError`` if the calling user cannot signal *pid*.
     """
     # Validate that the process exists before proceeding.
-    _assert_target_pid_exists(pid)
+    if not process_exists(pid):
+        raise ProcessLookupError(pid)
 
     t0 = time.monotonic()
 
@@ -92,7 +63,7 @@ def terminate(pid: int, *, grace_s: float = DEFAULT_GRACE_SECONDS) -> TerminateR
 
     deadline = t0 + grace_s
     while time.monotonic() < deadline:
-        if not _pid_alive(pid):
+        if not process_exists(pid):
             return TerminateResult(
                 pid=pid,
                 exited=True,
@@ -117,7 +88,7 @@ def terminate(pid: int, *, grace_s: float = DEFAULT_GRACE_SECONDS) -> TerminateR
     # Brief wait for SIGKILL to take effect.
     kill_deadline = time.monotonic() + 1.0
     while time.monotonic() < kill_deadline:
-        if not _pid_alive(pid):
+        if not process_exists(pid):
             return TerminateResult(
                 pid=pid,
                 exited=True,
@@ -127,7 +98,7 @@ def terminate(pid: int, *, grace_s: float = DEFAULT_GRACE_SECONDS) -> TerminateR
         time.sleep(_POLL_INTERVAL)
     return TerminateResult(
         pid=pid,
-        exited=not _pid_alive(pid),
+        exited=not process_exists(pid),
         signal_sent="SIGKILL",
         elapsed_seconds=time.monotonic() - t0,
     )

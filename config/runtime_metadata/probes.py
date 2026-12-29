@@ -118,6 +118,16 @@ def pod_hostname() -> str:
         return ""
 
 
+def process_exists(pid: int) -> bool:
+    """Check a persisted PID without sending a signal to the process."""
+    # In particular, os.kill(pid, 0) can terminate a Windows process.
+    if pid <= 0 or pid > 2**31 - 1:
+        return False
+    import psutil
+
+    return psutil.pid_exists(pid)
+
+
 def disk_memory_facts() -> dict[str, Any]:
     """Live disk and memory readings via psutil.
 

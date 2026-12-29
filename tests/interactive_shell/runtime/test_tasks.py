@@ -110,6 +110,7 @@ class TestTaskRegistry:
         task = reg.create(TaskKind.CLI_COMMAND, command="opensre health")
         task.mark_running()
         task.attach_pid(os.getpid())
+        monkeypatch.setattr(os, "kill", lambda *_args: pytest.fail("unexpected process signal"))
 
         reloaded = TaskRegistry.persistent()
         [loaded] = reloaded.list_recent()
@@ -148,8 +149,8 @@ class TestTaskRegistry:
             encoding="utf-8",
         )
         monkeypatch.setattr(
-            "infrastructure.scheduling.task_types.os.kill",
-            lambda _pid, _sig: (_ for _ in ()).throw(ProcessLookupError()),
+            "infrastructure.scheduling.task_types.process_exists",
+            lambda _pid: False,
         )
 
         reloaded = TaskRegistry.persistent()
@@ -198,7 +199,10 @@ class TestTaskRegistry:
         def _fake_kill(pid: int, sig: int) -> None:
             calls.append((pid, sig))
 
-        monkeypatch.setattr("infrastructure.scheduling.task_types.os.kill", _fake_kill)
+        monkeypatch.setattr(os, "kill", _fake_kill)
+        monkeypatch.setattr(
+            "infrastructure.scheduling.task_types.process_exists", lambda pid: pid == 12345
+        )
         reg = TaskRegistry.persistent()
         task = reg.create(TaskKind.CLI_COMMAND, command="opensre health")
         task.mark_running()
@@ -209,7 +213,7 @@ class TestTaskRegistry:
         assert loaded is not None
         assert loaded.request_cancel() is True
         assert loaded.status == TaskStatus.CANCELLED
-        assert (12345, 15) not in calls
+        assert not calls
 
     def test_session_new_does_not_truncate_persistent_task_store(
         self,

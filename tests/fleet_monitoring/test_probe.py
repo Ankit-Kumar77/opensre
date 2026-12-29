@@ -50,27 +50,32 @@ def busy_process() -> Iterator[int]:
     The warmup wait ensures the process has accumulated enough CPU time for
     psutil.cpu_percent(interval>0) to measure a non-zero delta.
     """
-    proc = subprocess.Popen(
-        [sys.executable, "-c", "while True: pass"],
+    # Windows virtual environments can launch an idle redirector that owns
+    # the Popen PID while a different process executes the busy loop.
+    python = getattr(sys, "_base_executable", sys.executable) if os.name == "nt" else sys.executable
+    with subprocess.Popen(
+        [
+            python,
+            "-c",
+            "import time\nend = time.monotonic() + 15\nwhile time.monotonic() < end: pass",
+        ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-    )
-
-    process = psutil.Process(proc.pid)
-    wait_until(
-        lambda: sum(process.cpu_times()[:2]) > 0.0,
-        timeout=2.0,
-        interval=0.01,
-    )
-
-    yield proc.pid
-
-    proc.terminate()
-    try:
-        proc.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
+    ) as proc:
+        try:
+            process = psutil.Process(proc.pid)
+            wait_until(
+                lambda: sum(process.cpu_times()[:2]) > 0.0,
+                timeout=2.0,
+                interval=0.01,
+            )
+            yield proc.pid
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
 
 
 def test_probe_returns_snapshot_for_self() -> None:
