@@ -12,6 +12,7 @@ import datetime as _dt
 import os
 import tempfile
 import time as _time
+from functools import lru_cache
 from typing import Any
 
 from config.environment import get_environment
@@ -33,6 +34,12 @@ from config.version import get_opensre_version
 
 # Monotonic snapshot at import — anchor for uptime deltas that resist wall-clock skew.
 _PROCESS_START_MONOTONIC = _time.monotonic()
+
+
+@lru_cache(maxsize=1)
+def _windows_build_stamp(_second: int) -> tuple[str, str]:
+    """Share immutable package and Git metadata across rapid session starts."""
+    return get_opensre_version(), detect_build_info()
 
 
 def build_runtime_metadata() -> dict[str, Any]:
@@ -64,9 +71,14 @@ def build_runtime_metadata() -> dict[str, Any]:
     """
     env_override = (os.environ.get("OPENSRE_ENV") or "").strip()
     tools = installed_tools()
+    version, build = (
+        _windows_build_stamp(int(_time.monotonic()))
+        if os.name == "nt"
+        else (get_opensre_version(), detect_build_info())
+    )
     return {
-        "opensre_version": get_opensre_version(),
-        "opensre_build": detect_build_info(),
+        "opensre_version": version,
+        "opensre_build": build,
         "runtime_env": env_override or get_environment().value,
         **host_os_facts(),
         "tz_name": local_tz_name(),

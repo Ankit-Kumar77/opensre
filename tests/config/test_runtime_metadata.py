@@ -118,7 +118,13 @@ def test_local_tz_name_reads_iana_from_localtime_symlink(
     zonefile.parent.mkdir(parents=True)
     zonefile.write_bytes(b"")
     fake_link = tmp_path / "localtime"
-    os.symlink(zonefile, fake_link)
+    try:
+        os.symlink(zonefile, fake_link)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        monkeypatch.setattr(Path, "is_symlink", lambda path: path == fake_link)
+        monkeypatch.setattr(os, "readlink", lambda _path: str(zonefile))
     monkeypatch.setattr(probes_module, "_LOCALTIME_LINK", fake_link)
     assert probes_module.local_tz_name() == "Europe/Berlin"
 
@@ -350,3 +356,14 @@ def test_runtime_facts_block_names_the_operating_system() -> None:
     assert f"host operating system is {runtime['os_family']}" in block
     # Exactly one OS line — do not also emit a duplicate operating_system fact.
     assert block.count("host operating system is ") == 1
+
+
+def test_tool_inventory_does_not_share_mutable_results(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    first = probes_module.installed_tools()
+    expected = dict(first)
+    first.clear()
+    assert probes_module.installed_tools() == expected
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert not any(probes_module.installed_tools().values())

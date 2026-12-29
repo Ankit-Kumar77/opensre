@@ -15,6 +15,7 @@ import shutil
 import socket
 import sys
 import time as _time
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlsplit
@@ -68,7 +69,7 @@ def local_tz_name() -> str:
     """
     try:
         if _LOCALTIME_LINK.is_symlink():
-            target = os.readlink(_LOCALTIME_LINK)
+            target = Path(os.readlink(_LOCALTIME_LINK)).as_posix()
             marker = "zoneinfo/"
             idx = target.rfind(marker)
             if idx >= 0:
@@ -94,7 +95,25 @@ def installed_tools() -> dict[str, str]:
     require invoking the binary and are intentionally omitted; presence is what
     the agent needs to stop reflex-shelling for ``--version``.
     """
+    if os.name == "nt":
+        # Windows probes every PATH and PATHEXT combination. Cache immutable
+        # entries briefly, including the cwd for relative search directories.
+        return dict(
+            _windows_tools(
+                os.environ.get("PATH"),
+                os.environ.get("PATHEXT"),
+                os.getcwd(),
+                int(_time.monotonic() // 10),
+            )
+        )
     return {tool: shutil.which(tool) or "" for tool in _TOOLS_TO_PROBE}
+
+
+@lru_cache(maxsize=4)
+def _windows_tools(
+    path: str | None, _extensions: str | None, _cwd: str, _epoch: int
+) -> tuple[tuple[str, str], ...]:
+    return tuple((tool, shutil.which(tool, path=path) or "") for tool in _TOOLS_TO_PROBE)
 
 
 def pod_hostname() -> str:
