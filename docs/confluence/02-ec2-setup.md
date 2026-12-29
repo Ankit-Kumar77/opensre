@@ -74,16 +74,34 @@ python -m pip install --no-deps -e .
 
 The requirements file is generated, not an assumed upstream file. Preserve environment markers and locked versions. Linux and macOS may select different packages from the same export.
 
-## Validate installation
+## Validate the installed release
+
+Run as the service user from the office repository's `opensre` directory. Activate the virtual environment created for this checkout. On a shared Jenkins host, keep the CLI's state and credentials separate from the build agent.
 
 ```bash
-python -m pip check
-python -m deployment.smoke
-opensre --help
-opensre investigate --help
+source .venv/bin/activate
+git rev-parse HEAD
+python --version
+command -v opensre
+python -m pip check && python -m deployment.preflight
 ```
 
-pip check validates installed dependency declarations. The smoke test exercises synthetic diagnostic wiring, not the real cluster or LLM.
+Require a successful exit from both checks before connecting a real source. `pip check` verifies installed dependency declarations. The preflight invokes the installed CLI in temporary state with synthetic data on loopback. It requires no provider key, cluster credentials or open inbound port.
+
+```json
+{"preflight":"passed","policy":"denied_without_read","smoke":"passed","scenario":"synthetic recovery","reads":1,"model_calls":0,"verification":"back_on_target"}
+```
+
+A failed preflight returns exit code 1. Use the JSON `stage` value to choose the next step.
+
+| Stage | Action |
+| --- | --- |
+| `python` | Activate the project's Python 3.12 or newer virtual environment. |
+| `launcher` | Compare `command -v opensre` with `command -v python`. Both should be in the same virtual environment's `bin` directory. |
+| `editable_install` | Confirm the office revision and working directory. Reinstall the checkout with `python -m pip install --no-deps -e .` using the approved index. Repeat both checks. |
+| `investigation` | Run `python -m deployment.smoke` for the recovery test. Check temporary directory access and loopback connectivity. If recovery passes, check that the installed launcher and source policy code belong to the same release. |
+
+If Python cannot import `deployment.preflight`, confirm that `deployment/preflight.py` and `deployment/smoke.py` were copied into the office release and that you are in the directory containing `pyproject.toml`.
 
 ## Configure the LLM and infrastructure
 
@@ -102,7 +120,19 @@ opensre investigate --list-sources
 opensre
 ```
 
-Ask for a small pod investigation, review collected evidence and confirm the selected cluster and namespace.
+## Accept a release in staging
+
+Confirm the approved model, read-only cluster identity and namespace before allowing a read. Use the exact source selector from `--list-sources`, for example `kubernetes:staging` for a named instance. Substitute that selector for `kubernetes` in the example below. This step can send evidence to the configured model.
+
+```bash
+opensre investigate --source kubernetes --tool kubernetes_list_pods \
+  --max-reads 1 --confirm-reads "Which sampled pods are not ready?"
+```
+
+1. Decline the first request and check that no pod data was read. Run the command again and approve only the intended read. Compare pod readiness and the observed time with an independent staging observation. A single listing cannot establish root cause.
+2. Check a known incident, a healthy control and a case with missing evidence. Require evidence citations and uncertainty where the cause is unresolved. Review any regression against the last accepted release.
+3. If alert automation is in scope, use the [watcher instructions](../custom-investigations.mdx) with `--check` and a sanitized `--preview-alerts` fixture before starting a listener. Leave dispatch off until the filters, selected tools and read budget are approved.
+4. Record the office commit, UTC time, Python and model versions, approved selector, preflight JSON, staging outcomes, reviewer and previous accepted release. Keep credentials, raw logs and pod payloads out of the release record.
 
 ## Troubleshooting
 
@@ -127,6 +157,10 @@ opensre
 
 This starts an on-demand CLI. Closing the process ends that session. An API, job queue, background worker and systemd service for the parent project remain separate deployment work.
 
-Before an update, stop active investigations, record the current revision and back up private state using the approved process. Deploy an approved commit, install its dependencies and repeat the smoke and real-source checks. Roll back to the previously accepted revision if validation fails.
+## Upgrade and rollback
+
+Keep the last accepted checkout and its virtual environment together. Prepare the candidate in a separate directory with its own environment. Pause new jobs and watchers, finish active investigations and back up private state before switching. Verify the candidate as the runtime user, then update the parent project's executable path only after acceptance.
+
+On failure, stop candidate jobs, restore the previous executable path and use the matching state backup if the storage format changed. Repeat the dependency check, preflight and approved staging read before resuming jobs. Preserve failed-run evidence privately for review.
 
 Reference for the OS packages is the Red Hat RHEL 9 Python installation documentation at https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/installing_and_using_dynamic_programming_languages/assembly_installing-and-using-python_installing-and-using-dynamic-programming-languages.

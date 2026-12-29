@@ -10,11 +10,16 @@ With Python 3.12 or newer and uv, run from a clean checkout of your fork. The sy
 git branch --show-current
 git rev-parse HEAD
 uv sync --locked
-uv run --frozen python -m deployment.smoke
+uv pip check --offline
+uv run --frozen python -m deployment.preflight
 uv run --frozen opensre investigate --help
 ~~~
 
-The smoke test uses an isolated temporary home, a synthetic HTTP endpoint on loopback and a single VictoriaMetrics history request. Expect `smoke=passed`, `verification=back_on_target`, one read and zero model calls. It exercises CLI startup, environment resolution, the connector, history analysis and JSON output. It cannot validate a real model or service.
+For a pip-based deployment on RHEL, use the [EC2 installation and acceptance checklist](docs/confluence/02-ec2-setup.md). Run `python -m pip check && python -m deployment.preflight` inside the activated virtual environment from the OpenSRE directory.
+
+The preflight requires an editable install. It verifies that the active environment provides the launcher and resolves the application packages to this checkout with the working directory excluded from Python imports. It then runs the launcher from a temporary home against a synthetic VictoriaMetrics endpoint on loopback. One history read must show recovery. A second attempt with that source disallowed must return `invalid_scope` without another read. Each invocation has a 90-second timeout.
+
+Expect exit code 0 and one JSON object with `preflight=passed`, `verification=back_on_target`, `reads=1`, `model_calls=0` and `policy=denied_without_read`. Stop on any nonzero exit. The `stage` field identifies the failed check. Keep `python -m deployment.smoke` for an individual recovery test, including non-editable container builds. These checks establish local behavior only. Validate the actual model, policy and connector separately in staging.
 
 ## 2. Optional container deployment
 
