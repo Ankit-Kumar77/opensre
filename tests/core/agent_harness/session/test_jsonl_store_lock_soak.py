@@ -20,6 +20,7 @@ import signal
 import statistics
 import subprocess
 import sys
+import sysconfig
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -136,10 +137,16 @@ def spawn(soak_home: Path) -> Iterator[Callable[[dict[str, Any]], subprocess.Pop
     started: list[subprocess.Popen[bytes]] = []
 
     def _spawn(config: dict[str, Any]) -> subprocess.Popen[bytes]:
+        python = sys.executable
+        env = _worker_env(soak_home)
+        if os.name == "nt":
+            # Target the writer itself, not the venv launcher that waits for it.
+            python = getattr(sys, "_base_executable", sys.executable)
+            env["PYTHONPATH"] = os.pathsep.join([str(_REPO_ROOT), sysconfig.get_path("purelib")])
         process = subprocess.Popen(
-            [sys.executable, str(_WORKER), json.dumps(config)],
+            [python, str(_WORKER), json.dumps(config)],
             cwd=str(_REPO_ROOT),
-            env=_worker_env(soak_home),
+            env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
@@ -374,11 +381,14 @@ def test_soak_different_sessions_write_concurrently(
     # and watching this case stay green on timing alone. What a global lock
     # cannot fake is the shape on disk: one lock file per session path, and no
     # lock file shared between them.
-    lock_files = {path.name for path in sessions_dir().glob("*.lock")}
-    assert lock_files == {f"{path.name}.lock" for path in paths}, (
-        "expected one lock file per session and nothing else; the lock is not "
-        f"keyed by path, so unrelated sessions serialize against each other: {sorted(lock_files)}"
-    )
+    # Windows file locks remove their file on release. Inspect the actual
+    # store paths while the independent locks are all held at once.
+    store = JsonlSessionStore()
+    with contextlib.ExitStack() as stack:
+        for path in paths:
+            stack.enter_context(store._locked(path))
+        lock_files = {path.name for path in sessions_dir().glob("*.lock")}
+        assert lock_files == {f"{path.name}.lock" for path in paths}
 
     # And behaviourally, holding one session's own lock must not stall another.
     blocked_result = soak_home / "unrelated.json"
@@ -439,9 +449,10 @@ def test_soak_sigkill_while_holding_the_lock_strands_nothing(
     _await_marker(held_marker, victim, "victim never acquired the session lock")
 
     assert victim.poll() is None, "victim exited before it could be killed holding the lock"
-    os.kill(victim.pid, signal.SIGKILL)
+    assert int(held_marker.read_text(encoding="utf-8")) == victim.pid
+    victim.kill()
     victim.wait(timeout=_PROCESS_TIMEOUT_SECONDS)
-    assert victim.returncode == -signal.SIGKILL
+    assert victim.returncode == (1 if os.name == "nt" else -signal.SIGKILL)
 
     # The product-level claim: a writer that arrives after the holder died gets
     # the lock and its turns land. A stranded lock turns these into timeouts,

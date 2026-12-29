@@ -441,11 +441,21 @@ class TestStoreSurvivesTornWrites:
             "infrastructure.scheduling.scheduler.storage.task_store.os.fsync", _counting_fsync
         )
 
-        add_task(self._digest(7), store_path)
+        from infrastructure.scheduling.scheduler.storage import task_store
 
-        # Two fsyncs per save: once for the temp file's contents, once for
-        # the parent directory so the rename itself is durable too.
-        assert len(fsync_calls) == 2
+        parent_sync = task_store._fsync_parent_dir
+        synced = []
+
+        def observe_replace(path: Path) -> None:
+            assert path.is_file() and len(fsync_calls) == 1
+            synced.append(path)
+            parent_sync(path)
+
+        monkeypatch.setattr(task_store, "_fsync_parent_dir", observe_replace)
+        add_task(self._digest(7), store_path)
+        assert synced == [store_path]
+        # The parent-directory durability step is supported only on POSIX.
+        assert len(fsync_calls) == (1 if os.name == "nt" else 2)
 
     def test_quarantine_removes_the_empty_aside_file_if_replace_fails(
         self, store_path: Path, monkeypatch: pytest.MonkeyPatch
