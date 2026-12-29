@@ -1,11 +1,25 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Iterator
+
+import pytest
 from prompt_toolkit.input.defaults import create_pipe_input  # type: ignore[import-not-found]
 from prompt_toolkit.keys import Keys  # type: ignore[import-not-found]
 from prompt_toolkit.output import DummyOutput  # type: ignore[import-not-found]
 from questionary import Choice
 
 from surfaces.cli.wizard.prompts import checkbox, select
+
+
+@pytest.fixture(scope="module")
+def prompt_loop() -> Iterator[asyncio.AbstractEventLoop]:
+    """Construct asyncio's local wakeup pair before the test's socket guard."""
+    loop = asyncio.new_event_loop()
+    try:
+        yield loop
+    finally:
+        loop.close()
 
 
 def _build_select_question(message: str, choices, *, pipe_input):
@@ -33,7 +47,9 @@ def test_select_prompt_registers_tab_navigation() -> None:
         assert (Keys.Left,) in bindings
 
 
-def test_select_prompt_tab_navigation_changes_selection() -> None:
+def test_select_prompt_tab_navigation_changes_selection(
+    prompt_loop: asyncio.AbstractEventLoop,
+) -> None:
     # Simulate pressing Tab to move from the first to the second option, then Enter to select it.
     choices = [Choice("Anthropic", value="anthropic"), Choice("OpenAI", value="openai")]
 
@@ -46,12 +62,12 @@ def test_select_prompt_tab_navigation_changes_selection() -> None:
         application.input = pipe_input
         application.output = DummyOutput()
 
-        result = application.run()
+        result = prompt_loop.run_until_complete(application.run_async())
 
     assert result == "openai"
 
 
-def test_select_prompt_escape_cancels() -> None:
+def test_select_prompt_escape_cancels(prompt_loop: asyncio.AbstractEventLoop) -> None:
     choices = [Choice("Anthropic", value="anthropic"), Choice("OpenAI", value="openai")]
 
     with create_pipe_input() as pipe_input:
@@ -62,12 +78,14 @@ def test_select_prompt_escape_cancels() -> None:
         application.input = pipe_input
         application.output = DummyOutput()
 
-        result = application.run()
+        result = prompt_loop.run_until_complete(application.run_async())
 
     assert result is None
 
 
-def test_select_prompt_arrow_navigation_changes_selection() -> None:
+def test_select_prompt_arrow_navigation_changes_selection(
+    prompt_loop: asyncio.AbstractEventLoop,
+) -> None:
     choices = [Choice("Anthropic", value="anthropic"), Choice("OpenAI", value="openai")]
 
     with create_pipe_input() as pipe_input:
@@ -79,7 +97,7 @@ def test_select_prompt_arrow_navigation_changes_selection() -> None:
         application.input = pipe_input
         application.output = DummyOutput()
 
-        result = application.run()
+        result = prompt_loop.run_until_complete(application.run_async())
 
     assert result == "openai"
 
@@ -101,7 +119,7 @@ def test_checkbox_prompt_registers_tab_navigation() -> None:
         assert (Keys.Left,) in bindings
 
 
-def test_checkbox_prompt_escape_cancels() -> None:
+def test_checkbox_prompt_escape_cancels(prompt_loop: asyncio.AbstractEventLoop) -> None:
     choices = [Choice("Grafana", value="grafana"), Choice("Slack", value="slack")]
 
     with create_pipe_input() as pipe_input:
@@ -112,12 +130,14 @@ def test_checkbox_prompt_escape_cancels() -> None:
         application.input = pipe_input
         application.output = DummyOutput()
 
-        result = application.run()
+        result = prompt_loop.run_until_complete(application.run_async())
 
     assert result is None
 
 
-def test_checkbox_prompt_space_toggles_current_choice() -> None:
+def test_checkbox_prompt_space_toggles_current_choice(
+    prompt_loop: asyncio.AbstractEventLoop,
+) -> None:
     choices = [Choice("Grafana", value="grafana"), Choice("Slack", value="slack")]
 
     with create_pipe_input() as pipe_input:
@@ -128,6 +148,6 @@ def test_checkbox_prompt_space_toggles_current_choice() -> None:
         application.input = pipe_input
         application.output = DummyOutput()
 
-        result = application.run()
+        result = prompt_loop.run_until_complete(application.run_async())
 
     assert result == ["grafana"]

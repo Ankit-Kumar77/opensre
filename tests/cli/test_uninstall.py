@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from click.testing import CliRunner
@@ -37,7 +37,20 @@ def test_remove_path_nonexistent_returns_ok(tmp_path: Path) -> None:
 
 def test_remove_path_removes_broken_symlink(tmp_path: Path) -> None:
     link = tmp_path / "broken"
-    link.symlink_to(tmp_path / "missing")
+    try:
+        link.symlink_to(tmp_path / "missing")
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        # A Windows account without symlink privileges can still exercise
+        # the broken-link contract and verify that unlink was requested.
+        broken = Mock(spec=Path)
+        broken.exists.return_value = False
+        broken.is_symlink.return_value = True
+        broken.is_dir.return_value = False
+        assert _remove_path(broken) == (True, None)
+        broken.unlink.assert_called_once_with()
+        return
 
     ok, err = _remove_path(link)
 
@@ -201,7 +214,17 @@ def test_run_uninstall_onedir_binary_removes_launcher_and_app_dir(
     fake_exe = app_dir / "opensre"
     fake_exe.write_bytes(b"\x7fELF")
     launcher = install_dir / "opensre"
-    launcher.symlink_to(fake_exe)
+    try:
+        launcher.symlink_to(fake_exe)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        import _winapi
+
+        # A directory junction also resolves the launcher to the app binary.
+        alias = install_dir / "current"
+        _winapi.CreateJunction(str(app_dir), str(alias))
+        launcher = alias / fake_exe.name
 
     monkeypatch.setattr("surfaces.cli.lifecycle.uninstall._data_dirs", lambda: [])
     monkeypatch.setattr("surfaces.cli.lifecycle.uninstall._is_binary_install", lambda: True)
@@ -274,18 +297,21 @@ def test_uninstall_command_short_yes_flag() -> None:
 
 
 def test_data_dirs_includes_config_opensre_path() -> None:
-    from surfaces.cli.lifecycle.uninstall import _data_dirs
+    from surfaces.cli.lifecycle.uninstall import OPENSRE_HOME_DIR, _data_dirs
 
-    paths = _data_dirs()
-    path_strs = [str(p) for p in paths]
-    assert any(".opensre" in s for s in path_strs), "main ~/.opensre path missing"
-    assert any(".config" in s and "opensre" in s for s in path_strs), (
-        "~/.config/opensre cleanup path missing"
-    )
+    assert _data_dirs() == [OPENSRE_HOME_DIR, Path.home() / ".config" / "opensre"]
 
 
 def test_uninstall_help_describes_command() -> None:
     runner = CliRunner()
     result = runner.invoke(cli, ["uninstall", "--help"])
     assert result.exit_code == 0
-    assert "Remove opensre and all local data from this machine." in result.output
+    assert "protects local data" in result.output
+
+    from config.standalone import standalone_cli
+
+    with standalone_cli(), patch("surfaces.cli.lifecycle.uninstall.run_uninstall") as remove:
+        result = runner.invoke(cli, ["uninstall", "--yes"])
+    assert result.exit_code == 0
+    assert "No installation or user data was removed" in result.output
+    remove.assert_not_called()
