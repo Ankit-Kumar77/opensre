@@ -228,22 +228,26 @@ def test_commit_paths_isolates_to_given_files(tmp_path: Path) -> None:
     assert "other.txt" in status
 
 
-def test_token_auth_env_injects_host_scoped_header_without_leaking_token(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
-    env = gitlocal._token_auth_env("secret-token", "https://github.com/")
+def test_token_auth_env_injects_host_scoped_header_without_leaking_token() -> None:
+    with patch.object(gitlocal, "os") as runtime:
+        runtime.environ = {}
+        env = gitlocal._token_auth_env("secret-token", "https://github.com/")
     assert env["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
     header = env["GIT_CONFIG_VALUE_0"]
     assert header.startswith("Authorization: Basic ")
     assert "secret-token" not in header
 
 
-def test_token_auth_env_preserves_existing_git_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.name")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "Someone")
-    env = gitlocal._token_auth_env("tok", "https://github.com/")
+def test_token_auth_env_preserves_existing_git_config() -> None:
+    # Keep synthetic Git configuration out of the real process environment.
+    with patch.object(gitlocal, "os") as runtime:
+        runtime.environ = {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "user.name",
+            "GIT_CONFIG_VALUE_0": "Someone",
+        }
+        env = gitlocal._token_auth_env("tok", "https://github.com/")
+    assert runtime.environ["GIT_CONFIG_COUNT"] == "1"
     assert env["GIT_CONFIG_COUNT"] == "2"
     assert env["GIT_CONFIG_KEY_0"] == "user.name"  # preserved
     assert env["GIT_CONFIG_VALUE_0"] == "Someone"

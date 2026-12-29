@@ -80,8 +80,13 @@ def _restore_os_environ():
     try:
         yield
     finally:
-        os.environ.clear()
-        os.environ.update(saved)
+        # On Windows reassigning an inherited empty string can remove the
+        # variable from the native environment used by Git and other children.
+        for key in os.environ.keys() - saved.keys():
+            del os.environ[key]
+        for key, value in saved.items():
+            if os.environ.get(key) != value:
+                os.environ[key] = value
 
 
 @pytest.fixture(autouse=True)
