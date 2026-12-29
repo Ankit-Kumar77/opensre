@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import os
 import subprocess
+from collections.abc import Callable
 
 from rich.console import Console
 
 from config.constants import OPENSRE_PARENT_INTERACTIVE_SHELL_ENV
-from core.agent_harness.spi.session_state import session_terminal, set_turn_outcome_hint
+from core.agent_harness.spi.session_state import (
+    exclusive_stdin_active,
+    session_terminal,
+    set_turn_outcome_hint,
+)
 from surfaces.interactive_shell.command_registry.types import SlashCommand
 from surfaces.interactive_shell.runtime import Session
 from surfaces.interactive_shell.runtime.subprocess_runner import build_opensre_cli_argv
@@ -301,7 +306,41 @@ def _cmd_debug(session: Session, console: Console, args: list[str]) -> bool:
     return run_cli_command(console, ["debug", *args], session=session)
 
 
+def _operator_command(name: str) -> Callable[[Session, Console, list[str]], bool]:
+    """Delegate only while the operator owns stdin for confirmations and follow-ups."""
+
+    def invoke(session: Session, console: Console, args: list[str]) -> bool:
+        if not exclusive_stdin_active(session):
+            message = (
+                f"Run opensre {name} --help in a terminal or type /{name} directly in the REPL."
+            )
+            console.print(message)
+            publish_headless_slash_response(session, message=message, ok=False)
+            return True
+        return run_cli_command(
+            console, [name, *(args or ["--help"])], session=session, capture_output=False
+        )
+
+    return invoke
+
+
 COMMANDS: list[SlashCommand] = [
+    SlashCommand(
+        "/incidents",
+        "Search, review and manage saved incident evidence.",
+        _operator_command("incidents"),
+        usage=("/incidents --help", "/incidents search QUERY", "/incidents show ENTRY_ID"),
+    ),
+    SlashCommand(
+        "/investigate",
+        "Run a scoped investigation with operator-selected data sources and read limits.",
+        _operator_command("investigate"),
+        usage=(
+            "/investigate --help",
+            "/investigate --list-sources",
+            "/investigate --source SOURCE --confirm-reads QUESTION",
+        ),
+    ),
     SlashCommand(
         "/auth",
         "Log in to LLM providers and inspect local auth state.",

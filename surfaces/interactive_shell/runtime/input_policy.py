@@ -79,6 +79,8 @@ _WAIT_FOR_COMPLETION_COMMANDS: frozenset[str] = frozenset(
         "/exit",
         "/quit",
         "/update",
+        "/incidents",
+        "/investigate",
         "/setup",
         "/onboard",
         "/config",

@@ -312,10 +312,10 @@ class TestCompletionPreviewHint:
 
     def test_shows_full_slash_command_description(self, monkeypatch: pytest.MonkeyPatch) -> None:
         completion = Completion(
-            "/gateway",
+            "/investigate",
             start_position=-1,
-            display="/gateway",
-            display_meta="Control the background OpenSRE gateway daemon: start…",
+            display="/investigate",
+            display_meta="Run a scoped investigation…",
         )
         app = _FakeApp(
             current_buffer=_FakeBuffer(
@@ -330,8 +330,8 @@ class TestCompletionPreviewHint:
         monkeypatch.setattr(prompt_completion, "get_app_or_none", lambda: app)
 
         rendered = _strip_ansi(completion_preview_hint_ansi())
-        assert rendered.startswith("/gateway — ")
-        assert len(rendered) > len("/gateway — " + completion.display_meta_text)
+        assert rendered.startswith("/investigate — ")
+        assert len(rendered) > len("/investigate — " + completion.display_meta_text)
         assert "…" not in rendered
 
     def test_unregistered_slash_completion_uses_display_label(

@@ -197,6 +197,16 @@ MCP_BY_COMMAND: dict[str, _SlashMcpFields] = {
         "Manage persisted command history: clear, off, on, retention <N>.",
         "User asks to clear, disable, or configure command history persistence",
     ),
+    "/incidents": _mcp(
+        "Operator-only incident memory CLI. Ask the user to type /incidents search QUERY or /incidents show ENTRY_ID directly.",
+        "Operator requests the incident memory command syntax",
+        anti_examples=("General incident analysis or automatic recall",),
+    ),
+    "/investigate": _mcp(
+        "Operator-only investigation CLI. Ask the user to type /investigate --list-sources or /investigate --help directly.",
+        "Operator requests the scoped investigation command syntax",
+        anti_examples=("Routine troubleshooting with available diagnostic tools",),
+    ),
     "/integrations": _mcp(
         "Manage configured integrations. Subcommands: list, verify, show <service>, remove.",
         "User asks to verify an integration by name",

@@ -94,7 +94,14 @@ def test_remove_subcommand_refreshes_configured_integrations(monkeypatch: Any) -
     session.hydrate_configured_integrations()
     assert "sentry" in session.configured_integrations
 
-    store.pop("sentry")
+    monkeypatch.setattr(_integrations, "repl_tty_interactive", lambda: True)
+    monkeypatch.setattr(_integrations, "repl_choose_one", lambda **_kwargs: "yes")
+    monkeypatch.setattr(
+        "integrations.store.remove_integration", lambda svc: store.pop(svc, None) is not None
+    )
+    monkeypatch.setattr(
+        "infrastructure.analytics.capture.capture_integration_removed", lambda _svc: None
+    )
     handled = _integrations._cmd_integrations(session, _console(), ["remove", "sentry"])
 
     assert handled is True
