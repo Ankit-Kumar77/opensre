@@ -49,6 +49,8 @@ ALLOWED_FLAT_MODULES = frozenset(
         # (not a SaaS vendor). Routed by scheduled_agent_bootstrap.
         "scheduled_skill_runner.py",
         "metrics_endpoint.py",
+        # Shared by the metrics endpoint and Loki clients.
+        "metrics_resilience.py",
         "secrets_vault.py",
         "selectors.py",
         "setup_flow.py",

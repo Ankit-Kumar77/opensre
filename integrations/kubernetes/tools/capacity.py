@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from core.tool import BaseTool, SideEffectLevel, ToolSurface
+from core.tool import BaseTool, SideEffectLevel, ToolSurface, report_run_error
 from core.tool_framework.utils import tool_unavailable
 from integrations.config_models import KubernetesIntegrationConfig
 from integrations.kubernetes.client import KubernetesClient
@@ -48,10 +48,20 @@ class KubernetesCapacityTool(BaseTool):
             with KubernetesClient(KubernetesIntegrationConfig.model_validate(config)) as client:
                 return {"source": self.source, "available": True, **client.capacity(resource)}
         except Exception:
-            return tool_unavailable(
-                self.source,
-                "Capacity data unavailable. Check namespace read access and Kubernetes connectivity.",
-            )
+            # SDK and validation errors may contain credentials or response bodies.
+            # Report outside the handler to avoid chaining the original exception.
+            pass
+        report_run_error(
+            RuntimeError("Kubernetes capacity read failed"),
+            tool_name=self.name,
+            source=self.source,
+            component=__name__,
+            method="run",
+        )
+        return tool_unavailable(
+            self.source,
+            "Capacity data unavailable. Check namespace read access and Kubernetes connectivity.",
+        )
 
 
 kubernetes_capacity = KubernetesCapacityTool()

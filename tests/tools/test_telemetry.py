@@ -697,7 +697,28 @@ def _x_mcp_call_tool_case() -> ToolFailureCase:
     )
 
 
+def _capacity_case() -> ToolFailureCase:
+    def patch(mp: pytest.MonkeyPatch) -> None:
+        from integrations.kubernetes.tools import capacity
+
+        mp.setattr(
+            capacity,
+            "KubernetesClient",
+            MagicMock(side_effect=RuntimeError("private SDK response")),
+        )
+
+    def invoke() -> dict[str, Any]:
+        from integrations.kubernetes.tools.capacity import kubernetes_capacity
+
+        result = kubernetes_capacity.run(resource="pvc", config={"kubeconfig_path": "fixture"})
+        assert "private SDK response" not in str(result)
+        return result
+
+    return ToolFailureCase("capacity", patch, invoke, "kubernetes_capacity", "kubernetes")
+
+
 _TOOL_FAILURE_CASES: list[ToolFailureCase] = [
+    _capacity_case(),
     _azure_case(),
     _openobserve_case(),
     _snowflake_case(),
@@ -753,6 +774,9 @@ def test_tool_reports_exactly_one_sentry_event(
     )
     event = captured_sentry_events[0]
     assert isinstance(event.exc, RuntimeError)
+    if case.id == "capacity":
+        assert str(event.exc) == "Kubernetes capacity read failed"
+        assert event.exc.__context__ is None
     assert event.extras["tag.surface"] == "tool"
     assert event.extras["tag.tool_name"] == case.expected_tool_name
     assert event.extras["tag.source"] == case.expected_source
@@ -887,6 +911,7 @@ def test_eks_nodegroup_health_tags_failing_nodegroup_during_iteration(
 
 _MIGRATED_TOOL_NAMES: frozenset[str] = frozenset(
     {
+        "kubernetes_capacity",
         # HTTP / cloud sites from #1463
         "query_azure_monitor_logs",
         "query_openobserve_logs",
@@ -933,6 +958,28 @@ _TOOLS_WITHOUT_DELIBERATE_CATCH: frozenset[str] = frozenset(
         # there as an external registry package and are only loaded when the
         # bench is actively imported, so they don't appear in the production
         # registry that this test enumerates.
+        # Diagnostic run methods return client observations or configuration
+        # errors. Unexpected exceptions propagate to the shared tool wrapper.
+        "aerospike_metrics",
+        "aws_alarm_state",
+        "aws_ec2_status",
+        "aws_eks_health",
+        "aws_rds_health",
+        "aws_resource_activity",
+        "aws_scaling_health",
+        "aws_target_health",
+        "dns_lookup",
+        "elasticsearch_cluster_health",
+        "endpoint_check",
+        "linux_host_metrics",
+        "loki_logs",
+        "loki_nginx_access",
+        "nginx_metrics",
+        "opentelemetry_metrics",
+        "terraform_plan_summary",
+        "victoriametrics_lookup",
+        "victoriametrics_query_range",
+        "yugabytedb_metrics",
         "alertmanager_alerts",
         "alertmanager_silences",
         # scan_local_git_workspace shells out to git per repository and lets
