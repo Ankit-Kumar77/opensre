@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import queue
 import socket
+import tempfile
 import threading
 import time
 import uuid
@@ -32,7 +34,8 @@ from tools.system.fleet_monitoring.bus import (
 @pytest.fixture
 def sock_path() -> Iterator[Path]:
     """Unix domain socket path must stay short (sun_path length cap, often 104–108)."""
-    path = Path("/tmp") / f"opensre-bus-{uuid.uuid4().hex}.sock"
+    root = Path(tempfile.gettempdir()) if os.name == "nt" else Path("/tmp")
+    path = root / f"bus-{uuid.uuid4().hex}.sock"
     yield path
     with suppress(OSError):
         path.unlink(missing_ok=True)
@@ -460,8 +463,8 @@ class TestPublishSubscribe:
         server.start()
         sub: socket.socket | None = None
         try:
-            sub = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            sub.connect(str(sock_path))
+            sub = bus_module.local_socket.stream()
+            bus_module.local_socket.connect(sub, sock_path)
 
             deadline = time.monotonic() + 2.0
             while time.monotonic() < deadline:
@@ -509,8 +512,8 @@ class TestPublishSubscribe:
         # both publishes and subscribes — and verify the broadcaster
         # does not echo the frame back to its origin.
         bus_module._ensure_broker(sock_path)
-        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        client.connect(str(sock_path))
+        client = bus_module.local_socket.stream()
+        bus_module.local_socket.connect(client, sock_path)
         client.settimeout(0.5)
         try:
             client.sendall(BusMessage(agent="a:1", topic="finding", summary="x").to_jsonl())
@@ -525,8 +528,8 @@ class TestPublishSubscribe:
 
         # Connect a raw publisher and inject a malformed frame followed by a valid one.
         bus_module._ensure_broker(sock_path)
-        raw = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        raw.connect(str(sock_path))
+        raw = bus_module.local_socket.stream()
+        bus_module.local_socket.connect(raw, sock_path)
         try:
             raw.sendall(b"this-is-not-json\n")
             raw.sendall(BusMessage(agent="a:1", topic="finding", summary="ok").to_jsonl())
@@ -555,8 +558,8 @@ class TestPublishSubscribe:
             seen_alive = threading.Event()
 
             def _healthy_drain() -> None:
-                client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                client.connect(str(sock_path))
+                client = bus_module.local_socket.stream()
+                bus_module.local_socket.connect(client, sock_path)
                 client.settimeout(3.0)
                 buf = b""
                 try:
@@ -584,9 +587,9 @@ class TestPublishSubscribe:
             t = threading.Thread(target=_healthy_drain, daemon=True)
             t.start()
             # Slow subscriber: shrink recv buffer so it fills fast, never reads.
-            slow = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            slow = bus_module.local_socket.stream()
             slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)
-            slow.connect(str(sock_path))
+            bus_module.local_socket.connect(slow, sock_path)
 
             # Wait for both to attach.
             deadline = time.time() + 2.0
@@ -741,9 +744,9 @@ class TestBrokerElectionRace:
             assert sock_path.exists(), "winner's socket file vanished"
             assert _pid_file_for(sock_path).exists(), "winner's pid file vanished"
             assert server.is_running
-            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client = bus_module.local_socket.stream()
             client.settimeout(2.0)
-            client.connect(str(sock_path))
+            bus_module.local_socket.connect(client, sock_path)
             client.close()
         finally:
             server.stop()

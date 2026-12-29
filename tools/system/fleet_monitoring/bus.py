@@ -31,6 +31,7 @@ from pathlib import Path
 
 from config.constants import OPENSRE_HOME_DIR
 from config.runtime_metadata.probes import process_exists
+from tools.system.fleet_monitoring import local_socket
 
 _fcntl: types.ModuleType | None
 try:
@@ -247,9 +248,9 @@ class BusServer:
         if self._running.is_set():
             return
         _ensure_parent_dir(self._path)
-        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener = local_socket.stream()
         try:
-            listener.bind(str(self._path))
+            local_socket.bind(listener, self._path)
         except OSError:
             listener.close()
             raise
@@ -305,7 +306,7 @@ class BusServer:
             return
         while self._running.is_set():
             try:
-                conn, _ = listener.accept()
+                conn = local_socket.accept(listener)
             except OSError:
                 # Listener closed during ``stop()`` — exit cleanly.
                 return
@@ -534,10 +535,10 @@ def _ensure_broker(path: Path) -> BusServer | None:
 
 def _connect_client(path: Path, timeout: float) -> socket.socket:
     """Open a blocking UDS connection to the broker at ``path``."""
-    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client = local_socket.stream()
     client.settimeout(timeout)
     try:
-        client.connect(str(path))
+        local_socket.connect(client, path)
     except OSError:
         with suppress(OSError):
             client.close()
