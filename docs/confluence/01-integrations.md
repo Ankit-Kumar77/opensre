@@ -43,6 +43,21 @@ Use a canonical service ID from the table. Setup collects connection details. Ve
 | Tempo / tempo | Trace evidence | Configure using the service setup wizard | Verify the backend and available tools before promising trace coverage. |
 | Argo CD / argocd and Helm / helm | Deployment and release context | Configure each service separately | Use the tools permitted by the installed version and local policy. |
 
+### Check Kubernetes capacity
+
+Use `kubernetes_capacity` when a workload cannot scale or a pod is waiting for storage. First run `opensre investigate --list-sources` and confirm the tool appears for the intended source. Substitute the exact named instance when applicable.
+
+```bash
+opensre investigate --source kubernetes --tool kubernetes_capacity --max-reads 1 --confirm-reads "Check HPA targets and scaling conditions in the configured namespace."
+```
+
+| Requested resource | Required namespace access | Evidence to inspect |
+| --- | --- | --- |
+| `hpa` | List HorizontalPodAutoscalers in the autoscaling API | Replica targets and scaling conditions |
+| `pvc` | List PersistentVolumeClaims in the core API | Binding phase and storage capacity |
+
+Each read covers one page of up to 50 objects of one resource type. Request claims separately if needed. An unavailable result leaves capacity unknown. Check the context, namespace, API connectivity and list permissions before retrying. A failed read returns generic guidance. The tool reports a generic error through the existing error reporter without forwarding the original SDK exception.
+
 ## Example connections
 
 ### Grafana

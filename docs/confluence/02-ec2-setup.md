@@ -103,6 +103,22 @@ A failed preflight returns exit code 1. Use the JSON `stage` value to choose the
 
 If Python cannot import `deployment.preflight`, confirm that `deployment/preflight.py` and `deployment/smoke.py` were copied into the office release and that you are in the directory containing `pyproject.toml`.
 
+### Verify the office snapshot before rollout
+
+The custom source revision for this regression pass is `4ee327200`. The office import has its own Git history. Record the source revision alongside the office commit returned by `git rev-parse HEAD`. Updating the personal fork alone leaves EC2 unchanged.
+
+Run these commands after preflight in the candidate environment.
+
+```bash
+opensre investigate --help
+opensre incidents --help
+opensre
+```
+
+Inside the interactive terminal, type `/investigate` and `/incidents` separately. Both should print command help and return to the shell. Run `/investigate --list-sources` to check permitted selectors, then `/exit`. An empty list is expected before any sources are configured. If a command is missing, check the office snapshot, activated environment and installed launcher before changing credentials.
+
+The Windows regression run covers local behaviour. Keep the Linux preflight output, staging investigation and rollback evidence with the office release. Production hosts do not need the development test suite.
+
 ## Configure the LLM and infrastructure
 
 ```bash

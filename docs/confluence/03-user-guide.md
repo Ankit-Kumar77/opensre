@@ -67,6 +67,19 @@ opensre --json investigate --source kubernetes --source victoriametrics --max-re
 
 Use the JSON form for automation only when its read-confirmation policy permits noninteractive execution. Interactive approval cannot be answered by a background process.
 
+### Run the same commands inside chat
+
+Type each line directly at the OpenSRE prompt. A bare `/investigate` or `/incidents` displays help. The interactive shell reserves the terminal for the command so that approvals and follow-up questions go to the correct prompt. Without exclusive terminal input the handler returns instructions instead of launching a child process.
+
+```text
+/investigate --list-sources
+/investigate --source kubernetes --tool kubernetes_list_pods --max-reads 1 --confirm-reads "Which pods are unready?"
+/incidents search "checkout"
+/incidents show ENTRY_ID
+```
+
+Replace `kubernetes` with the exact permitted selector and `ENTRY_ID` with an ID returned by search. Quote multi-word questions. The pod example allows one list read. Logs and events require separate authorization. Incident search reads saved entries. Save a new entry explicitly with `--remember TITLE` when permitted. For scripts use the terminal CLI shown above.
+
 ## Investigation controls
 
 | Option | Purpose |
@@ -254,6 +267,8 @@ The table below is extracted from the installed branch's command definitions. Co
 | /health | Show integration and agent health. |  |
 | /help | Show available commands. | `/help`, `/help <command>`, `/help <category>` |
 | /history | Manage command history. | `/history`, `/history clear`, `/history off`, `/history on`, `/history retention <N>` |
+| /incidents | Search and manage saved incident records. | `/incidents`, `/incidents search "checkout"`, `/incidents show ENTRY_ID` |
+| /investigate | Run a scoped investigation. | `/investigate`, `/investigate --list-sources` |
 | /integrations | Manage integrations. | `/integrations`, `/integrations list`, `/integrations verify`, `/integrations verify <service>`, `/integrations show <service>` |
 | /login | Shortcut for LLM provider login. | `/login`, `/login chatgpt`, `/login claude`, `/login deepseek` |
 | /loops | List, create, run, and debug recurring prompt loops. |  |
@@ -300,4 +315,6 @@ The table below is extracted from the installed branch's command definitions. Co
 
 A source-selection error occurs before a diagnostic read. Verify the exact selector and policy. Repeated Thinking displays can be stale terminal redraws, while a long model request is a separate problem. Updated shell builds erase the live prompt on resize and show prolonged model waits.
 
-A successful smoke test is not a production accuracy guarantee. Earlier Windows validation included unrelated failures and stalled tests. Repeat relevant acceptance checks on the deployed Linux revision and retain the results. The project API/worker integration remains future work.
+On Windows, cancelling a shell run or reaching its timeout now attempts to stop child processes that hold the output stream open. If a task remains visible, check `/tasks` and verify its status before repeating an operation. A cancellation cannot undo a completed action.
+
+Run deployment preflight and an approved staging investigation on the actual Linux release. Keep the results for production review. The parent project API and worker remain separate deployment work.
