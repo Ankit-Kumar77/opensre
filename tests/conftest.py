@@ -80,13 +80,27 @@ def _restore_os_environ():
     try:
         yield
     finally:
-        # On Windows reassigning an inherited empty string can remove the
-        # variable from the native environment used by Git and other children.
         for key in os.environ.keys() - saved.keys():
             del os.environ[key]
         for key, value in saved.items():
             if os.environ.get(key) != value:
                 os.environ[key] = value
+        if os.name == "nt":
+            _restore_empty_windows_variables(saved)
+
+
+def _restore_empty_windows_variables(saved: dict[str, str]) -> None:
+    # patch.dict clears and rewrites the whole environment. On Windows the CRT
+    # unsets empty values even though os.environ still contains them. Children
+    # must inherit these entries (e.g. a deliberately empty Git config value).
+    import ctypes
+
+    set_variable = ctypes.WinDLL("kernel32", use_last_error=True).SetEnvironmentVariableW
+    set_variable.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p)
+    set_variable.restype = ctypes.c_int
+    for key, value in saved.items():
+        if value == "" and not set_variable(key, value):
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 @pytest.fixture(autouse=True)
