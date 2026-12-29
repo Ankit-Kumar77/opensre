@@ -8,7 +8,8 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 from urllib.parse import parse_qs, urlsplit
@@ -18,7 +19,9 @@ from config.constants.paths import OPENSRE_HOME_ENV
 from config.local_env import OPENSRE_PROJECT_ENV_PATH_ENV
 
 
-def smoke() -> dict[str, object]:
+def smoke(*, launcher: Path | None = None) -> dict[str, object]:
+    """Optionally validate an installed launcher and its policy outside the checkout."""
+    command = [str(launcher)] if launcher else [sys.executable, "-m", "surfaces.entrypoint"]
     change = datetime.now(UTC) - timedelta(minutes=12)
     paths: list[str] = []
 
@@ -52,7 +55,7 @@ def smoke() -> dict[str, object]:
         def log_message(self, _format: str, *_args: object) -> None:
             return
 
-    with TemporaryDirectory() as home, HTTPServer(("127.0.0.1", 0), Handler) as http:
+    with TemporaryDirectory() as home, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as http:
         worker = Thread(target=http.serve_forever, daemon=True)
         worker.start()
         try:
@@ -71,32 +74,46 @@ def smoke() -> dict[str, object]:
                     METRICS_ENDPOINTS["victoriametrics"][0]: f"http://127.0.0.1:{http.server_port}",
                 }
             )
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "surfaces.entrypoint",
-                    "--json",
-                    "investigate",
-                    "--source",
-                    "victoriametrics",
-                    "--max-reads",
-                    "1",
-                    "--history-only",
-                    "--history-query",
-                    "demo_success_fraction",
-                    "--minutes",
-                    "30",
-                    "--change-at",
-                    change.isoformat(),
-                    "--slo-target",
-                    "99.9",
-                ],
-                capture_output=True,
-                env=env,
-                timeout=90,
-                check=False,
-            )
+            args = [
+                *command,
+                "--json",
+                "investigate",
+                "--source",
+                "victoriametrics",
+                "--max-reads",
+                "1",
+                "--history-only",
+                "--history-query",
+                "demo_success_fraction",
+                "--minutes",
+                "30",
+                "--change-at",
+                change.isoformat(),
+                "--slo-target",
+                "99.9",
+            ]
+
+            def run() -> subprocess.CompletedProcess[bytes]:
+                return subprocess.run(
+                    args,
+                    cwd=home if launcher else None,
+                    capture_output=True,
+                    stdin=subprocess.DEVNULL,
+                    env=env,
+                    timeout=90,
+                    check=False,
+                )
+
+            result = run()
+            if launcher and result.returncode == 0:
+                if paths != ["/api/v1/query_range"]:
+                    raise RuntimeError("Expected one permitted history read")
+                # Repeat the exact same query with the source disallowed.
+                policy = Path(home) / "investigation.toml"
+                policy.write_text('allowed_sources = ["kubernetes"]\n', encoding="utf-8")
+                denied = run()
+                if denied.returncode != 2 or json.loads(denied.stdout)["status"] != "invalid_scope":
+                    raise RuntimeError("Expected a policy denial")
         finally:
             http.shutdown()
             worker.join()
