@@ -163,18 +163,8 @@ class Tool(BaseTool):
     assert "Incompatible types in assignment" in stdout, stdout
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Blocked on Phase B: BaseTool.surfaces is ClassVar[tuple[ToolSurface | str, ...]] "
-        "until Phase B migrates tool surface declarations to ToolSurface enums."
-    ),
-)
 def test_static_typechecking_rejects_surfaces_typos() -> None:
-    """Verify static typechecking for surfaces typos.
-
-    Currently xfail: BaseTool.surfaces intentionally permits str until Phase B.
-    """
+    """Tool classes must declare members of the closed ToolSurface enum."""
     code = """from core.tool.contracts import BaseTool
 
 class Tool(BaseTool):

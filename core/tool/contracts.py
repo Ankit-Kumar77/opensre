@@ -285,7 +285,7 @@ class BaseTool(ABC):
     retrieval_controls: ClassVar[RetrievalControls] = (
         RetrievalControls()
     )  # Declares supported controls
-    surfaces: ClassVar[tuple[ToolSurface | str, ...]] = (ToolSurface.CHAT,)
+    surfaces: ClassVar[tuple[ToolSurface, ...]] = (ToolSurface.CHAT,)
     tags: ClassVar[Sequence[str]] = ()
     parallel_safe: ClassVar[bool] = True
     requires_approval: ClassVar[bool] = False  # Whether this tool needs approval from messaging
