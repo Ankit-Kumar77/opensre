@@ -8,48 +8,72 @@ Historical entries reconstruct delivered work from the conversation and inspecte
 
 Suggested epics are Foundation, Connectors, Investigation, Automation, Quality, Packaging, Repository, Deployment, Fixes and Documentation. Future items are a backlog.
 
+## Review sequence
+
+- OSRE-037 through OSRE-046 cover the agent, investigation, automation and release enhancements. Check for overlap with the original feature tickets before creating a new issue.
+- OSRE-047 through OSRE-054 cover the Windows fixes and targeted verification. Use the [regression summary](README.md#regression-evidence) and [72 test IDs](regression-72.txt) for the review.
+- OSRE-034 through OSRE-036 remain open planning items for the parent application, persistent hosting and production acceptance. Record the office commit and staging evidence separately from the source changes.
+
 ## Ticket index
 
 | Reference | Epic | Summary | Suggested handling |
 | --- | --- | --- | --- |
-| OSRE-001 | Foundation | Establish isolated custom development baseline | Retrospective â€” verify evidence |
-| OSRE-002 | Foundation | Remove unused hosted account and web surfaces | Retrospective â€” verify evidence |
-| OSRE-003 | Foundation | Preserve local LLM setup and tool execution | Retrospective â€” verify evidence |
-| OSRE-004 | Connectors | Harden existing diagnostic connectors | Retrospective â€” verify evidence |
-| OSRE-005 | Connectors | Integrate VictoriaMetrics diagnostics | Retrospective â€” verify evidence |
-| OSRE-006 | Connectors | Integrate Aerospike exporter diagnostics | Retrospective â€” verify evidence |
-| OSRE-007 | Connectors | Integrate YugabyteDB metrics diagnostics | Retrospective â€” verify evidence |
-| OSRE-008 | Connectors | Integrate OpenTelemetry collector diagnostics | Retrospective â€” verify evidence |
-| OSRE-009 | Connectors | Integrate Loki diagnostics | Retrospective â€” verify evidence |
-| OSRE-010 | Connectors | Integrate Linux host diagnostics | Retrospective â€” verify evidence |
-| OSRE-011 | Connectors | Integrate DNS diagnostics | Retrospective â€” verify evidence |
-| OSRE-012 | Connectors | Integrate HTTP TCP and TLS diagnostics | Retrospective â€” verify evidence |
-| OSRE-013 | Connectors | Integrate NGINX diagnostics | Retrospective â€” verify evidence |
-| OSRE-014 | Connectors | Integrate Terraform plan diagnostics | Retrospective â€” verify evidence |
-| OSRE-015 | Connectors | Extend AWS diagnostics | Retrospective â€” verify evidence |
-| OSRE-016 | Investigation | Implement hypothesis generation and validation | Retrospective â€” verify evidence |
-| OSRE-017 | Investigation | Implement operator-controlled investigation scope | Retrospective â€” verify evidence |
-| OSRE-018 | Investigation | Build evidence timelines and correlation | Retrospective â€” verify evidence |
-| OSRE-019 | Investigation | Build infrastructure dependency mapping | Retrospective â€” verify evidence |
-| OSRE-020 | Investigation | Implement incident memory and knowledge base | Retrospective â€” verify evidence |
-| OSRE-021 | Automation | Implement opt-in Alertmanager investigations | Retrospective â€” verify evidence |
-| OSRE-022 | Investigation | Implement historical metrics and anomaly checks | Retrospective â€” verify evidence |
-| OSRE-023 | Quality | Strengthen cross-connector intelligence | Retrospective â€” verify evidence |
-| OSRE-024 | Quality | Implement RCA evaluation and review workflow | Retrospective â€” verify evidence |
-| OSRE-025 | Quality | Add incident reporting and remediation verification | Retrospective â€” verify evidence |
-| OSRE-026 | Packaging | Prepare standalone deployment validation | Retrospective â€” verify evidence |
-| OSRE-027 | Repository | Import custom OpenSRE into office repository | Retrospective â€” verify evidence |
-| OSRE-028 | Deployment | Install OpenSRE on RHEL EC2 | Retrospective â€” verify evidence |
-| OSRE-029 | Deployment | Resolve corporate dependency repository access | Retrospective â€” verify evidence |
-| OSRE-030 | Deployment | Validate EC2 LLM and pod RCA | Retrospective â€” verify evidence |
-| OSRE-031 | Fixes | Fix Kubernetes request stalls and source guidance | Retrospective â€” verify evidence |
-| OSRE-032 | Fixes | Fix duplicate Thinking displays and clarify model waits | Retrospective â€” verify evidence |
-| OSRE-033 | Documentation | Publish operational Confluence guides and Jira backlog | Retrospective â€” verify evidence |
+| OSRE-001 | Foundation | Establish isolated custom development baseline | Retrospective — verify evidence |
+| OSRE-002 | Foundation | Remove unused hosted account and web surfaces | Retrospective — verify evidence |
+| OSRE-003 | Foundation | Preserve local LLM setup and tool execution | Retrospective — verify evidence |
+| OSRE-004 | Connectors | Harden existing diagnostic connectors | Retrospective — verify evidence |
+| OSRE-005 | Connectors | Integrate VictoriaMetrics diagnostics | Retrospective — verify evidence |
+| OSRE-006 | Connectors | Integrate Aerospike exporter diagnostics | Retrospective — verify evidence |
+| OSRE-007 | Connectors | Integrate YugabyteDB metrics diagnostics | Retrospective — verify evidence |
+| OSRE-008 | Connectors | Integrate OpenTelemetry collector diagnostics | Retrospective — verify evidence |
+| OSRE-009 | Connectors | Integrate Loki diagnostics | Retrospective — verify evidence |
+| OSRE-010 | Connectors | Integrate Linux host diagnostics | Retrospective — verify evidence |
+| OSRE-011 | Connectors | Integrate DNS diagnostics | Retrospective — verify evidence |
+| OSRE-012 | Connectors | Integrate HTTP TCP and TLS diagnostics | Retrospective — verify evidence |
+| OSRE-013 | Connectors | Integrate NGINX diagnostics | Retrospective — verify evidence |
+| OSRE-014 | Connectors | Integrate Terraform plan diagnostics | Retrospective — verify evidence |
+| OSRE-015 | Connectors | Extend AWS diagnostics | Retrospective — verify evidence |
+| OSRE-016 | Investigation | Implement hypothesis generation and validation | Retrospective — verify evidence |
+| OSRE-017 | Investigation | Implement operator-controlled investigation scope | Retrospective — verify evidence |
+| OSRE-018 | Investigation | Build evidence timelines and correlation | Retrospective — verify evidence |
+| OSRE-019 | Investigation | Build infrastructure dependency mapping | Retrospective — verify evidence |
+| OSRE-020 | Investigation | Implement incident memory and knowledge base | Retrospective — verify evidence |
+| OSRE-021 | Automation | Implement opt-in Alertmanager investigations | Retrospective — verify evidence |
+| OSRE-022 | Investigation | Implement historical metrics and anomaly checks | Retrospective — verify evidence |
+| OSRE-023 | Quality | Strengthen cross-connector intelligence | Retrospective — verify evidence |
+| OSRE-024 | Quality | Implement RCA evaluation and review workflow | Retrospective — verify evidence |
+| OSRE-025 | Quality | Add incident reporting and remediation verification | Retrospective — verify evidence |
+| OSRE-026 | Packaging | Prepare standalone deployment validation | Retrospective — verify evidence |
+| OSRE-027 | Repository | Import custom OpenSRE into office repository | Retrospective — verify evidence |
+| OSRE-028 | Deployment | Install OpenSRE on RHEL EC2 | Retrospective — verify evidence |
+| OSRE-029 | Deployment | Resolve corporate dependency repository access | Retrospective — verify evidence |
+| OSRE-030 | Deployment | Validate EC2 LLM and pod RCA | Retrospective — verify evidence |
+| OSRE-031 | Fixes | Fix Kubernetes request stalls and source guidance | Retrospective — verify evidence |
+| OSRE-032 | Fixes | Fix duplicate Thinking displays and clarify model waits | Retrospective — verify evidence |
+| OSRE-033 | Documentation | Publish operational Confluence guides and Jira backlog | Retrospective — verify evidence |
 | OSRE-034 | Future | Integrate parent project with an OpenSRE job worker | Backlog |
 | OSRE-035 | Future | Deploy and operate a persistent worker service | Backlog |
 | OSRE-036 | Future | Complete production acceptance and connector validation | Backlog |
+| OSRE-037 | Fixes | Reject unsupported CLI commands and return bounded errors | Ready for evidence review |
+| OSRE-038 | Investigation | Discover authorized tools progressively | Ready for evidence review |
+| OSRE-039 | Quality | Require independent evidence for root cause decisions | Ready for evidence review |
+| OSRE-040 | Investigation | Respect cancellations and preserve the investigation read budget | Ready for evidence review |
+| OSRE-041 | Investigation | Map Kubernetes ingress paths to observed workloads | Ready for evidence review |
+| OSRE-042 | Investigation | Compare historical metrics across daily and weekly windows | Ready for evidence review |
+| OSRE-043 | Investigation | Rank incident memory and enforce recall policy | Ready for evidence review |
+| OSRE-044 | Automation | Preview alert groups and measure watcher backlog | Ready for evidence review |
+| OSRE-045 | Quality | Compare reviewed outcomes across releases | Ready for evidence review |
+| OSRE-046 | Deployment | Validate the installed CLI before enabling a source | Awaiting release evidence |
+| OSRE-047 | Fixes | Restore Windows fleet messaging and log ingestion | Ready for evidence review |
+| OSRE-048 | Quality | Bound Windows runtime metadata lookup costs | Ready for evidence review |
+| OSRE-049 | Quality | Exercise session locks and task persistence across platforms | Ready for evidence review |
+| OSRE-050 | Quality | Align CLI and terminal checks with the custom installation | Ready for evidence review |
+| OSRE-051 | Connectors | Classify diagnostic error handling and sanitize capacity failures | Ready for evidence review |
+| OSRE-052 | Investigation | Expose investigation and incident commands in interactive chat | Ready for evidence review |
+| OSRE-053 | Fixes | Stop Windows shell descendants on cancellation and timeout | Ready for evidence review |
+| OSRE-054 | Quality | Reproduce and close the 72 reported Windows failures | Ready for evidence review |
 
-## OSRE-001 â€” Establish isolated custom development baseline
+## OSRE-001 — Establish isolated custom development baseline
 
 **Issue type** Task
 
@@ -73,7 +97,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-002 â€” Remove unused hosted account and web surfaces
+## OSRE-002 — Remove unused hosted account and web surfaces
 
 **Issue type** Task
 
@@ -97,7 +121,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-003 â€” Preserve local LLM setup and tool execution
+## OSRE-003 — Preserve local LLM setup and tool execution
 
 **Issue type** Task
 
@@ -121,7 +145,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-004 â€” Harden existing diagnostic connectors
+## OSRE-004 — Harden existing diagnostic connectors
 
 **Issue type** Story
 
@@ -145,7 +169,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-005 â€” Integrate VictoriaMetrics diagnostics
+## OSRE-005 — Integrate VictoriaMetrics diagnostics
 
 **Issue type** Story
 
@@ -168,7 +192,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-006 â€” Integrate Aerospike exporter diagnostics
+## OSRE-006 — Integrate Aerospike exporter diagnostics
 
 **Issue type** Story
 
@@ -192,7 +216,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-007 â€” Integrate YugabyteDB metrics diagnostics
+## OSRE-007 — Integrate YugabyteDB metrics diagnostics
 
 **Issue type** Story
 
@@ -215,7 +239,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-008 â€” Integrate OpenTelemetry collector diagnostics
+## OSRE-008 — Integrate OpenTelemetry collector diagnostics
 
 **Issue type** Story
 
@@ -238,7 +262,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-009 â€” Integrate Loki diagnostics
+## OSRE-009 — Integrate Loki diagnostics
 
 **Issue type** Story
 
@@ -262,7 +286,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-010 â€” Integrate Linux host diagnostics
+## OSRE-010 — Integrate Linux host diagnostics
 
 **Issue type** Story
 
@@ -286,7 +310,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-011 â€” Integrate DNS diagnostics
+## OSRE-011 — Integrate DNS diagnostics
 
 **Issue type** Story
 
@@ -309,7 +333,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-012 â€” Integrate HTTP TCP and TLS diagnostics
+## OSRE-012 — Integrate HTTP TCP and TLS diagnostics
 
 **Issue type** Story
 
@@ -333,7 +357,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-013 â€” Integrate NGINX diagnostics
+## OSRE-013 — Integrate NGINX diagnostics
 
 **Issue type** Story
 
@@ -357,7 +381,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-014 â€” Integrate Terraform plan diagnostics
+## OSRE-014 — Integrate Terraform plan diagnostics
 
 **Issue type** Story
 
@@ -381,7 +405,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-015 â€” Extend AWS diagnostics
+## OSRE-015 — Extend AWS diagnostics
 
 **Issue type** Story
 
@@ -405,7 +429,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-016 â€” Implement hypothesis generation and validation
+## OSRE-016 — Implement hypothesis generation and validation
 
 **Issue type** Task
 
@@ -429,7 +453,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-017 â€” Implement operator-controlled investigation scope
+## OSRE-017 — Implement operator-controlled investigation scope
 
 **Issue type** Task
 
@@ -453,7 +477,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-018 â€” Build evidence timelines and correlation
+## OSRE-018 — Build evidence timelines and correlation
 
 **Issue type** Task
 
@@ -477,7 +501,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-019 â€” Build infrastructure dependency mapping
+## OSRE-019 — Build infrastructure dependency mapping
 
 **Issue type** Task
 
@@ -501,7 +525,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-020 â€” Implement incident memory and knowledge base
+## OSRE-020 — Implement incident memory and knowledge base
 
 **Issue type** Task
 
@@ -526,7 +550,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-021 â€” Implement opt-in Alertmanager investigations
+## OSRE-021 — Implement opt-in Alertmanager investigations
 
 **Issue type** Task
 
@@ -549,7 +573,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-022 â€” Implement historical metrics and anomaly checks
+## OSRE-022 — Implement historical metrics and anomaly checks
 
 **Issue type** Task
 
@@ -573,7 +597,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-023 â€” Strengthen cross-connector intelligence
+## OSRE-023 — Strengthen cross-connector intelligence
 
 **Issue type** Task
 
@@ -597,7 +621,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-024 â€” Implement RCA evaluation and review workflow
+## OSRE-024 — Implement RCA evaluation and review workflow
 
 **Issue type** Task
 
@@ -621,7 +645,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-025 â€” Add incident reporting and remediation verification
+## OSRE-025 — Add incident reporting and remediation verification
 
 **Issue type** Task
 
@@ -645,7 +669,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-026 â€” Prepare standalone deployment validation
+## OSRE-026 — Prepare standalone deployment validation
 
 **Issue type** Task
 
@@ -669,7 +693,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-027 â€” Import custom OpenSRE into office repository
+## OSRE-027 — Import custom OpenSRE into office repository
 
 **Issue type** Task
 
@@ -693,7 +717,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-028 â€” Install OpenSRE on RHEL EC2
+## OSRE-028 — Install OpenSRE on RHEL EC2
 
 **Issue type** Task
 
@@ -717,7 +741,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-029 â€” Resolve corporate dependency repository access
+## OSRE-029 — Resolve corporate dependency repository access
 
 **Issue type** Task
 
@@ -741,7 +765,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-030 â€” Validate EC2 LLM and pod RCA
+## OSRE-030 — Validate EC2 LLM and pod RCA
 
 **Issue type** Task
 
@@ -765,7 +789,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-031 â€” Fix Kubernetes request stalls and source guidance
+## OSRE-031 — Fix Kubernetes request stalls and source guidance
 
 **Issue type** Bug
 
@@ -789,7 +813,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-032 â€” Fix duplicate Thinking displays and clarify model waits
+## OSRE-032 — Fix duplicate Thinking displays and clarify model waits
 
 **Issue type** Bug
 
@@ -813,7 +837,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-033 â€” Publish operational Confluence guides and Jira backlog
+## OSRE-033 — Publish operational Confluence guides and Jira backlog
 
 **Issue type** Task
 
@@ -837,7 +861,7 @@ Relevant implementation commit or PR, scoped verification results and applicable
 
 Retrospective draft. Confirm the acceptance evidence before closing.
 
-## OSRE-034 â€” Integrate parent project with an OpenSRE job worker
+## OSRE-034 — Integrate parent project with an OpenSRE job worker
 
 **Issue type** Task
 
@@ -862,7 +886,7 @@ Proposed design, reviewed implementation, scoped tests and deployment acceptance
 
 Backlog.
 
-## OSRE-035 â€” Deploy and operate a persistent worker service
+## OSRE-035 — Deploy and operate a persistent worker service
 
 **Issue type** Task
 
@@ -886,7 +910,7 @@ Proposed design, reviewed implementation, scoped tests and deployment acceptance
 
 Backlog.
 
-## OSRE-036 â€” Complete production acceptance and connector validation
+## OSRE-036 — Complete production acceptance and connector validation
 
 **Issue type** Task
 
@@ -909,3 +933,417 @@ Proposed design, reviewed implementation, scoped tests and deployment acceptance
 **Suggested status**
 
 Backlog.
+
+## OSRE-037 — Reject unsupported CLI commands and return bounded errors
+
+**Issue type** Bug
+
+**Epic** Fixes
+
+**Description**
+
+Give the agent actionable feedback when it proposes an unavailable command.
+
+**Acceptance criteria**
+
+- Reject invented commands such as `opensre pods` before launch.
+- Distinguish a failed command from a successful diagnostic read and bound the returned output.
+
+**Evidence to attach**
+
+Review [663fe8a38](https://github.com/Ankit-Kumar77/opensre/commit/663fe8a38075ade1905b78daa9700520cd94e453), [349d77266](https://github.com/Ankit-Kumar77/opensre/commit/349d772664aa9626b30903ca6abb7ddf3aca8a80). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-038 — Discover authorized tools progressively
+
+**Issue type** Task
+
+**Epic** Investigation
+
+**Description**
+
+Expose relevant diagnostic tools on demand during chat.
+
+**Acceptance criteria**
+
+- Discovery respects the configured source set and loads a bounded page of tools.
+- Discovery alone cannot satisfy a request for evidence. An unavailable call prompts tool lookup before retry.
+
+**Evidence to attach**
+
+Review [3622f3213](https://github.com/Ankit-Kumar77/opensre/commit/3622f3213a7354de65e8e2c607c0e82138b04109), [2848a42d5](https://github.com/Ankit-Kumar77/opensre/commit/2848a42d5711f21aa360e34428a08a71d3384cad), [cd9ae9d10](https://github.com/Ankit-Kumar77/opensre/commit/cd9ae9d1002e64b95e88b6d12188af92d790bfdb), [6588360c8](https://github.com/Ankit-Kumar77/opensre/commit/6588360c88c74aece9537e013ee917fe0cce3d91). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-039 — Require independent evidence for root cause decisions
+
+**Issue type** Task
+
+**Epic** Quality
+
+**Description**
+
+Keep uncertain diagnoses visible to the operator.
+
+**Acceptance criteria**
+
+- Incomplete or duplicated evidence cannot establish a confirmed cause.
+- Record a known incident and an inconclusive control with the evidence used in each decision.
+
+**Evidence to attach**
+
+Review [f80a9cf7b](https://github.com/Ankit-Kumar77/opensre/commit/f80a9cf7b1651c9f310cbed2d58c96c4d7617bbd). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-040 — Respect cancellations and preserve the investigation read budget
+
+**Issue type** Task
+
+**Epic** Investigation
+
+**Description**
+
+Stop repeated requests from exhausting the operator's read allowance.
+
+**Acceptance criteria**
+
+- A cancelled command stays suppressed for the turn and host concurrency limits remain enforced.
+- Repeated denied reads and reads against a paused source do not consume extra slots.
+
+**Evidence to attach**
+
+Review [35bb46186](https://github.com/Ankit-Kumar77/opensre/commit/35bb461860cc3e4b4200f5845beffc2fb3fe3868), [4bbfbed7a](https://github.com/Ankit-Kumar77/opensre/commit/4bbfbed7ad4be85dce8add6860893141cf59f0bc), [75d1f6309](https://github.com/Ankit-Kumar77/opensre/commit/75d1f63090bd8df89a9e714c70555a708f34c864). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-041 — Map Kubernetes ingress paths to observed workloads
+
+**Issue type** Task
+
+**Epic** Investigation
+
+**Description**
+
+Help operators assess possible request exposure from a scoped report.
+
+**Acceptance criteria**
+
+- Join observed Ingress routes to Services in the selected namespace and source.
+- Cite the supporting evidence and distinguish a possible path from verified impact.
+
+**Evidence to attach**
+
+Review [658fde262](https://github.com/Ankit-Kumar77/opensre/commit/658fde262a3a55fc897c9047c3bb2223ba7f0fe0), [e1374fa3e](https://github.com/Ankit-Kumar77/opensre/commit/e1374fa3e36826bc58fd131b89125b2ad9c3aab7). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-042 — Compare historical metrics across daily and weekly windows
+
+**Issue type** Task
+
+**Epic** Investigation
+
+**Description**
+
+Add historical evidence to a scoped incident handoff.
+
+**Acceptance criteria**
+
+- Identify consecutive deviations and reject invalid baselines.
+- Retain the comparison periods and supporting evidence in the report.
+
+**Evidence to attach**
+
+Review [6d44c7419](https://github.com/Ankit-Kumar77/opensre/commit/6d44c7419f66a2e9a461cc0cb48b4725491df1a6), [979f6d2ba](https://github.com/Ankit-Kumar77/opensre/commit/979f6d2bac9bf411c72b757f4f4065231d2a3b33). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-043 — Rank incident memory and enforce recall policy
+
+**Issue type** Task
+
+**Epic** Investigation
+
+**Description**
+
+Help operators retrieve relevant, reviewed context within scope.
+
+**Acceptance criteria**
+
+- Rank search results within the selected source and age range.
+- Enforce configured freshness and review requirements and cite recalled context separately.
+
+**Evidence to attach**
+
+Review [77c15b010](https://github.com/Ankit-Kumar77/opensre/commit/77c15b010f900948ac61315be51a001dcb99fd13), [9250f08af](https://github.com/Ankit-Kumar77/opensre/commit/9250f08afccea993fedf3c53083f9528deb728d7). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-044 — Preview alert groups and measure watcher backlog
+
+**Issue type** Task
+
+**Epic** Automation
+
+**Description**
+
+Show operators the likely investigation load before dispatch.
+
+**Acceptance criteria**
+
+- Preview filters, groups and read ceilings without launching a live investigation.
+- Apply the configured group wait and report the backlog for the selected scope.
+
+**Evidence to attach**
+
+Review [30ca2bb9d](https://github.com/Ankit-Kumar77/opensre/commit/30ca2bb9d388c5297a746633e4f9970868b18b63), [d24eaad9f](https://github.com/Ankit-Kumar77/opensre/commit/d24eaad9f66ef742bb8d82924f0273612fdc2041). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-045 — Compare reviewed outcomes across releases
+
+**Issue type** Task
+
+**Epic** Quality
+
+**Description**
+
+Provide an offline review workflow for incident quality.
+
+**Acceptance criteria**
+
+- Show review coverage and list unreviewed reports within scope.
+- Compare paired outcomes on the same reviewed cases and record release performance.
+
+**Evidence to attach**
+
+Review [28b42cbaf](https://github.com/Ankit-Kumar77/opensre/commit/28b42cbaf2478bbd393f6d969825736caff1d6e8), [3e24a54af](https://github.com/Ankit-Kumar77/opensre/commit/3e24a54afddf2bd6ba4934c2ec9eb5baa13d04db). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-046 — Validate the installed CLI before enabling a source
+
+**Issue type** Task
+
+**Epic** Deployment
+
+**Description**
+
+Add a repeatable check to the office release process.
+
+**Acceptance criteria**
+
+- Run dependency checks and preflight as the intended runtime user and confirm a denied source performs no read.
+- Verify synthetic recovery without a model call. Attach RHEL preflight output and rollback evidence before acceptance.
+
+**Evidence to attach**
+
+Review [530862e67](https://github.com/Ankit-Kumar77/opensre/commit/530862e67c666908b7636e145aa3b79f9bc6e7bf), [51bd8f94a](https://github.com/Ankit-Kumar77/opensre/commit/51bd8f94a94df72771fd2c4ac9e95d93846597a9), [661a98635](https://github.com/Ankit-Kumar77/opensre/commit/661a986352359ddc73bcb5b0ba65f6b1a08831f5). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Awaiting release evidence.
+
+## OSRE-047 — Restore Windows fleet messaging and log ingestion
+
+**Issue type** Bug
+
+**Epic** Fixes
+
+**Description**
+
+Support local filesystem sockets and Windows project paths in fleet monitoring.
+
+**Acceptance criteria**
+
+- Verify local broker exchange without opening a TCP listener.
+- Follow rotating logs with platform line endings and resolve project paths in both token readers.
+
+**Evidence to attach**
+
+Review [017a1fd16](https://github.com/Ankit-Kumar77/opensre/commit/017a1fd1634e4176bed4aea131f9a822f5c0db82), [d33263bc8](https://github.com/Ankit-Kumar77/opensre/commit/d33263bc8bf3628067c14522ecc9048bb5ca1028). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-048 — Bound Windows runtime metadata lookup costs
+
+**Issue type** Task
+
+**Epic** Quality
+
+**Description**
+
+Reduce repeat filesystem lookups during session startup.
+
+**Acceptance criteria**
+
+- Run the metadata performance checks without changing latency thresholds.
+- Verify cached metadata remains isolated between callers and reflects changes to the lookup context.
+
+**Evidence to attach**
+
+Review [e92250074](https://github.com/Ankit-Kumar77/opensre/commit/e9225007405e740863840c850cf54cc4aafce4ae). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-049 — Exercise session locks and task persistence across platforms
+
+**Issue type** Task
+
+**Epic** Quality
+
+**Description**
+
+Cover concurrent writers and interrupted processes using native filesystem behaviour.
+
+**Acceptance criteria**
+
+- Prove an active writer retains its lock and separate sessions progress independently.
+- Verify an interrupted writer releases the lock and task replacement respects platform durability guarantees.
+
+**Evidence to attach**
+
+Review [c5e5b4737](https://github.com/Ankit-Kumar77/opensre/commit/c5e5b4737abca09d09b01a4cc34aaed3c8205fc1). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-050 — Align CLI and terminal checks with the custom installation
+
+**Issue type** Task
+
+**Epic** Quality
+
+**Description**
+
+Test protected uninstall, offline setup and terminal output without requiring a live console.
+
+**Acceptance criteria**
+
+- Verify protected checkout handling, health output and wizard cancellation.
+- Preserve truecolor and line endings when buffering and exercise terminal restoration with isolated fixtures.
+
+**Evidence to attach**
+
+Review [08e6ec6ae](https://github.com/Ankit-Kumar77/opensre/commit/08e6ec6ae8e6225b564b22cec3e1c07f79faf095), [a1d1b5554](https://github.com/Ankit-Kumar77/opensre/commit/a1d1b55548b46e62c7c5b3fc0dcc65472f431851). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-051 — Classify diagnostic error handling and sanitize capacity failures
+
+**Issue type** Task
+
+**Epic** Connectors
+
+**Description**
+
+Account for diagnostic tools in the existing error reporting contract.
+
+**Acceptance criteria**
+
+- Classify the 20 client-backed tools that propagate unexpected exceptions. Keep cross-vendor metric resilience explicitly shared.
+- Simulate a Kubernetes client exception and verify one sanitized event and an unavailable result using a local capture fixture.
+
+**Evidence to attach**
+
+Review [749327768](https://github.com/Ankit-Kumar77/opensre/commit/749327768d27b6e195794eb815c183cc8ee21f2b). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-052 — Expose investigation and incident commands in interactive chat
+
+**Issue type** Task
+
+**Epic** Investigation
+
+**Description**
+
+Allow operators to start a scoped investigation or inspect saved incidents from the prompt.
+
+**Acceptance criteria**
+
+- Check `/investigate` and `/incidents` help plus quoted queries and explicit read limits.
+- Verify launch requires exclusive terminal input and integration removal refreshes only the test store.
+
+**Evidence to attach**
+
+Review [50524365b](https://github.com/Ankit-Kumar77/opensre/commit/50524365bb70043a4ea8c7909491ba3a7fb3bffa). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-053 — Stop Windows shell descendants on cancellation and timeout
+
+**Issue type** Bug
+
+**Epic** Fixes
+
+**Description**
+
+Prevent nested commands from holding open output pipes after a cancelled operation.
+
+**Acceptance criteria**
+
+- Run timeout checks for direct and shell execution within the existing time limit.
+- Cancel a nested process and verify the grandchild exits. Validate task outcomes with an in-memory recorder.
+
+**Evidence to attach**
+
+Review [4ee327200](https://github.com/Ankit-Kumar77/opensre/commit/4ee32720068b9ed513020030d99dee61313c750a). Attach the scoped test output and the acceptance record for the target environment.
+
+**Suggested status**
+
+Ready for evidence review.
+
+## OSRE-054 — Reproduce and close the 72 reported Windows failures
+
+**Issue type** Task
+
+**Epic** Quality
+
+**Description**
+
+Record a repeatable regression selection for the custom source revision.
+
+**Acceptance criteria**
+
+- Match the original 72 unique failing IDs against the JUnit cases and record zero failures, errors and skips.
+- Attach the summary and repeat command from `docs/confluence/README.md`. Keep production validation open under OSRE-036.
+
+**Evidence to attach**
+
+Review [4ee327200](https://github.com/Ankit-Kumar77/opensre/commit/4ee32720068b9ed513020030d99dee61313c750a), [fa8fcff1e](https://github.com/Ankit-Kumar77/opensre/commit/fa8fcff1ecc82d972f663771b7027d741cb74f73). Both Windows runs passed all 72 selected cases in 36.25 s and 34.42 s respectively. The first run produced the JUnit evidence and the second used the documented selection file.
+
+**Suggested status**
+
+Ready for evidence review.
