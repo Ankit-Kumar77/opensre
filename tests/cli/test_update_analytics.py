@@ -1,80 +1,36 @@
-"""Verify ``opensre update`` emits the expected ``update_*`` events."""
+"""Standalone deployments must never replace the checkout with an upstream build."""
 
 from __future__ import annotations
 
 import pytest
 from click.testing import CliRunner
 
-from surfaces.cli.commands import general as general_module
 from surfaces.cli.commands.general import update_command
 
 
-@pytest.fixture(autouse=True)
-def _capture_analytics(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, object]]]:
-    events: list[tuple[str, dict[str, object]]] = []
-    monkeypatch.setattr(
-        general_module,
-        "capture_update_started",
-        lambda **kwargs: events.append(("started", dict(kwargs))),
-    )
-    monkeypatch.setattr(
-        general_module,
-        "capture_update_completed",
-        lambda **kwargs: events.append(("completed", dict(kwargs))),
-    )
-    monkeypatch.setattr(
-        general_module,
-        "capture_update_failed",
-        lambda **kwargs: events.append(("failed", dict(kwargs))),
-    )
-    return events
+def test_local_update_leaves_the_checkout_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    def reject_update(**_kwargs: object) -> int:
+        pytest.fail("upstream updater invoked")
+
+    monkeypatch.setattr("surfaces.cli.lifecycle.update.run_update", reject_update)
+    runner = CliRunner()
+    result = runner.invoke(update_command, [])
+    assert result.exit_code == 0
+    assert "opensre-custom" in result.output and "Git" in result.output
+    assert runner.invoke(update_command, ["--yes"]).exit_code == 2
 
 
-def test_update_check_only_emits_started_then_completed(
-    monkeypatch: pytest.MonkeyPatch,
-    _capture_analytics: list[tuple[str, dict[str, object]]],
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_explicit_version_check_cannot_install(
+    monkeypatch: pytest.MonkeyPatch, exit_code: int
 ) -> None:
-    monkeypatch.setattr("surfaces.cli.lifecycle.update.run_update", lambda **_kw: 0)
+    calls: list[tuple[bool, bool]] = []
 
+    def check(*, check_only: bool, yes: bool) -> int:
+        calls.append((check_only, yes))
+        return exit_code
+
+    monkeypatch.setattr("surfaces.cli.lifecycle.update.run_update", check)
     result = CliRunner().invoke(update_command, ["--check"])
-
-    assert result.exit_code == 0
-    assert _capture_analytics == [
-        ("started", {"check_only": True}),
-        ("completed", {"check_only": True, "updated": False}),
-    ]
-
-
-def test_update_real_install_emits_completed_with_updated_true(
-    monkeypatch: pytest.MonkeyPatch,
-    _capture_analytics: list[tuple[str, dict[str, object]]],
-) -> None:
-    monkeypatch.setattr("surfaces.cli.lifecycle.update.run_update", lambda **_kw: 0)
-    monkeypatch.setattr(general_module, "is_yes", lambda: True)
-
-    result = CliRunner().invoke(update_command, ["--yes"])
-
-    assert result.exit_code == 0
-    assert _capture_analytics == [
-        ("started", {"check_only": False}),
-        ("completed", {"check_only": False, "updated": True}),
-    ]
-
-
-def test_update_failure_emits_started_then_failed(
-    monkeypatch: pytest.MonkeyPatch,
-    _capture_analytics: list[tuple[str, dict[str, object]]],
-) -> None:
-    def _boom(**_kwargs: object) -> int:
-        raise RuntimeError("network down")
-
-    monkeypatch.setattr("surfaces.cli.lifecycle.update.run_update", _boom)
-    monkeypatch.setattr(general_module, "is_yes", lambda: False)
-
-    result = CliRunner().invoke(update_command, [])
-
-    assert isinstance(result.exception, RuntimeError)
-    assert _capture_analytics == [
-        ("started", {"check_only": False}),
-        ("failed", {"check_only": False, "reason": "RuntimeError"}),
-    ]
+    assert result.exit_code == exit_code
+    assert calls == [(True, False)]

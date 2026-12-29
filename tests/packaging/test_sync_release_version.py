@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 from config.constants.paths import REPO_ROOT
 from infrastructure.deployment.packaging.sync_release_version import canonical_release_version
@@ -21,18 +23,18 @@ def test_canonical_release_version_strips_leading_zeros_on_numeric_sha() -> None
     assert canonical_release_version("v0.1.2026.8.31") == "0.1.2026.8.31"
 
 
-def test_sync_release_version_updates_pyproject() -> None:
-    before = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    try:
-        subprocess.run(
-            [sys.executable, str(_SCRIPT), "--version", "0.0.test-sync"],
-            cwd=REPO_ROOT,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        assert 'version = "0.0.test-sync"' in (REPO_ROOT / "pyproject.toml").read_text(
-            encoding="utf-8"
-        )
-    finally:
-        (REPO_ROOT / "pyproject.toml").write_text(before, encoding="utf-8")
+def test_sync_release_version_updates_pyproject(tmp_path: Path) -> None:
+    # The release script resolves its project root from its own location.
+    script = tmp_path / _SCRIPT.relative_to(REPO_ROOT)
+    script.parent.mkdir(parents=True)
+    shutil.copyfile(_SCRIPT, script)
+    project = tmp_path / "pyproject.toml"
+    shutil.copyfile(REPO_ROOT / project.name, project)
+    subprocess.run(
+        [sys.executable, str(script), "--version", "0.0.test-sync"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert 'version = "0.0.test-sync"' in project.read_text(encoding="utf-8")
