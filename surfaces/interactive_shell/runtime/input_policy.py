@@ -60,6 +60,7 @@ _EXCLUSIVE_STDIN_MENU_COMMANDS: frozenset[str] = frozenset(
 )
 _EXCLUSIVE_STDIN_SUBCOMMANDS: frozenset[tuple[str, str]] = frozenset(
     {
+        ("/sessions", "delete"),
         ("/integrations", "setup"),
         # ``remove`` drives a native inline arrow-key picker (raw os.read on
         # stdin). Without exclusive stdin the active prompt application steals

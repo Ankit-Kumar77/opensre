@@ -1,4 +1,4 @@
-"""Session listing slash command: /sessions."""
+"""List recent transcripts and confirm single-session deletion."""
 
 from __future__ import annotations
 
@@ -7,23 +7,77 @@ import contextlib
 from rich.console import Console
 from rich.markup import escape
 
+from core.agent_harness.spi.defaults import JsonlSessionStore
+from core.agent_harness.spi.session_state import exclusive_stdin_active
 from surfaces.interactive_shell.runtime import Session
 from surfaces.interactive_shell.ui import (
     BOLD_BRAND,
     DIM,
+    ERROR,
     print_repl_table,
     repl_table,
 )
+from surfaces.shared.terminal.components.choice_menu import repl_choose_one, repl_tty_interactive
 from surfaces.shared.terminal.components.time_format import (
     format_repl_duration,
     format_repl_timestamp,
 )
 
 
-def _cmd_sessions(session: Session, console: Console, _args: list[str]) -> bool:
+def _validate_sessions_args(args: list[str]) -> str | None:
+    if args and (len(args) != 2 or args[0] != "delete" or not args[1].strip()):
+        return "Usage: /sessions or /sessions delete <session-id>"
+    return None
+
+
+def _confirm_delete(session_id: str) -> bool:
+    return (
+        repl_choose_one(
+            title=f"Permanently delete local transcript {session_id}?",
+            breadcrumb="/sessions delete",
+            choices=[("cancel", "Cancel"), ("delete", "Delete this session")],
+            initial_value="cancel",
+        )
+        == "delete"
+    )
+
+
+def _delete_session(session: Session, console: Console, prefix: str) -> bool:
+    if (
+        not exclusive_stdin_active(session)
+        or not repl_tty_interactive()
+        or not isinstance(session.store, JsonlSessionStore)
+    ):
+        console.print(
+            f"[{ERROR}]Type /sessions delete <session-id> directly in a local interactive terminal.[/]"
+        )
+        session.mark_latest(ok=False, kind="slash")
+        return True
+    try:
+        deleted = session.store.delete_session(
+            prefix, current_id=session.session_id, confirm=_confirm_delete
+        )
+    except (KeyboardInterrupt, EOFError):
+        deleted = None
+    except (ValueError, OSError) as exc:
+        console.print(f"[{ERROR}]Could not delete session: {escape(str(exc))}[/]")
+        session.mark_latest(ok=False, kind="slash")
+        return True
+    if deleted is None:
+        console.print("Cancelled. No session deleted.")
+        session.mark_latest(ok=False, kind="slash")
+    else:
+        console.print(f"Deleted local session {deleted}.")
+    return True
+
+
+def _cmd_sessions(session: Session, console: Console, args: list[str]) -> bool:
     from datetime import UTC, datetime
 
     from core.agent_harness.spi.defaults import default_session_repo
+
+    if args:
+        return _delete_session(session, console, args[1])
 
     entries = default_session_repo().load_recent(20)
     if not entries:

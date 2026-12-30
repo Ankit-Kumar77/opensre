@@ -6,10 +6,11 @@ import contextlib
 import json
 import logging
 import os
+import stat
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ from filelock import FileLock, Timeout
 from config.constants.session_store import OPENSRE_SESSION_FILE_LOCK_ENV
 from config.version import get_opensre_version
 from core.agent_harness.session.persistence.contracts import CHAT_KINDS, SessionPersistenceSource
-from core.agent_harness.session.persistence.paths import session_path
+from core.agent_harness.session.persistence.paths import session_path, sessions_dir
 from infrastructure.observability.operations_log import record_operation
 
 logger = logging.getLogger(__name__)
@@ -70,6 +71,14 @@ def _bounded_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
     if len(serialized) <= _INTENT_ARGS_MAX_CHARS:
         return arguments
     return {"truncated": serialized[:_INTENT_ARGS_MAX_CHARS]}
+
+
+def _valid_session_id(value: str) -> bool:
+    return (
+        len(value) >= 8
+        and value.isascii()
+        and all(char.isalnum() or char in "-_" for char in value)
+    )
 
 
 class JsonlSessionStore:
@@ -485,6 +494,55 @@ class JsonlSessionStore:
                 "ended_at": _now(),
             },
         )
+
+    @staticmethod
+    def _deletion_target(prefix: str, current_id: str) -> tuple[Path, tuple[int, ...]]:
+        """Select a single regular transcript in the caller's session scope."""
+        root = sessions_dir()
+        if root.is_symlink() or root.is_junction():
+            raise ValueError("Cannot delete through a linked sessions directory.")
+        matches = [p for p in root.glob("*.jsonl") if p.stem.startswith(prefix)]
+        if not matches:
+            raise ValueError("Session not found. Check /sessions.")
+        if len(matches) != 1:
+            raise ValueError("Ambiguous session ID. Use a longer ID prefix.")
+        path = matches[0]
+        if path.stem.casefold() == current_id.casefold():
+            raise ValueError("Cannot delete the current session. Switch sessions first.")
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or not _valid_session_id(path.stem):
+            raise ValueError("Not a regular session transcript.")
+        try:
+            with path.open("rb") as stream:
+                header = json.loads(stream.readline(65536).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ValueError("Unreadable session header. Nothing deleted.") from None
+        if (
+            not isinstance(header, dict)
+            or header.get("type") != "session"
+            or header.get("version") != 2
+            or header.get("id") != path.stem
+        ):
+            raise ValueError("Session header does not match the selected transcript.")
+        return path, (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+    def delete_session(
+        self, prefix: str, *, current_id: str, confirm: Callable[[str], bool]
+    ) -> str | None:
+        """Confirm a single local ID and reject changes made while the picker was open."""
+        if not _valid_session_id(prefix):
+            raise ValueError("Use at least eight characters from a session ID.")
+        path, identity = self._deletion_target(prefix, current_id)
+        if not confirm(path.stem):
+            return None
+        with self._locked(path):
+            if self._deletion_target(prefix, current_id) != (path, identity):
+                raise ValueError("Session changed. Check /sessions and retry.")
+            path.unlink()
+            key = (path.stem, str(path))
+            self._leaf_ids.pop(key, None)
+            self._leaf_file_sig.pop(key, None)
+        return path.stem
 
     def reopen_session(self, session_id: str) -> None:
         # V2 session files are append-only; drop the tip cache so the next

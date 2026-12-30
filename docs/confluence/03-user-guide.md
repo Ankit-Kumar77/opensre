@@ -44,19 +44,9 @@ General chat approval controls are separate from investigation policy. Review /a
 
 Run `/sessions` inside OpenSRE and note the session ID. Type `/resume` to pick a recent conversation or `/resume ID_PREFIX` to open one directly. Use more ID characters if the prefix is ambiguous. For example, `/resume checkout latency` matches the full phrase in recent session names. Use an ID for older sessions. The picker excludes sessions with no saved messages or context. Look for the `resumed session` message and confirm the `(current)` marker in `/sessions`.
 
-`/clear` clears the display. `/history clear` clears prompt history. Neither removes a saved chat transcript. To remove one transcript, close any session using it with `/exit`. Run the following in the same Linux or macOS virtual environment, under the same user and with the same `OPENSRE_HOME` setting.
+Type `/sessions delete SESSION_ID` directly in OpenSRE. Use the eight-character ID shown by `/sessions` or a longer unique prefix. The prompt displays the full ID and defaults to Cancel. Select **Delete this session** to permanently remove that local transcript. To remove the current transcript, switch to another session first. Run `/sessions` again to check the result.
 
-```bash
-sessions_dir="$(python -c 'from core.agent_harness.session.persistence.paths import sessions_dir; print(sessions_dir().resolve())')" && ls -1 "$sessions_dir"
-```
-
-Match the ID to exactly one full filename. Replace `FULL_SESSION_ID` below with that full ID. Review the path at the confirmation prompt before accepting. Omit wildcards.
-
-```bash
-rm -i -- "${sessions_dir:?}/FULL_SESSION_ID.jsonl"
-```
-
-This permanently removes one local transcript. Reopen the CLI and run `/sessions` to verify. Saved incident records, exported reports, memory, prompt history and backups are separate. Follow your retention policy for each.
+`/clear` clears the display and `/history clear` clears prompt history. Saved incidents, reports, prompt history, and backups are stored separately from the transcript.
 
 ## Investigate using local tools
 
@@ -303,7 +293,7 @@ The table below is extracted from the installed branch's command definitions. Co
 | /remote-sync | Mirror your sessions and memory to your own object store. |  |
 | /resume | Resume a previous session by restoring its conversation context. | `/resume <session-id-prefix>`, `/resume <session-id-prefix>:<entry-id-prefix>` |
 | /sentry | Schedule and run automated Sentry morning digests or uptime watches. | `/sentry digest run`, `/sentry digest schedule list`, `/sentry digest schedule add`, `/sentry digest schedule run <id>`, `/sentry digest schedule remove <id>`, `/sentry uptime check`, `/sentry uptime watch list`, `/sentry uptime watch add`, `/sentry uptime watch run <id>`, `/sentry uptime watch remove <id>` |
-| /sessions | List recent REPL sessions. | `/sessions` |
+| /sessions | List recent sessions or delete one transcript with confirmation. | `/sessions` |
 | /setup | Configure your LLM provider and model, then open the shell. | `/setup` |
 | /status | Show session status. |  |
 | /stop | Show how to stop in-flight turns and background tasks. |  |

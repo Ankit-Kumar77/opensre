@@ -311,7 +311,8 @@ MCP_BY_COMMAND: dict[str, _SlashMcpFields] = {
     ),
     "/sessions": _mcp(
         "List recent REPL sessions stored on disk. Shows session ID, start time, duration, "
-        "total turns, and chat turns for each session.",
+        "and total turns. Only the operator can type /sessions delete <session-id> "
+        "directly and confirm removal of one local transcript.",
         "User asks to see past sessions, session history, or what was run in previous sessions",
         anti_examples=("User asks for the current session status (use /status)",),
     ),

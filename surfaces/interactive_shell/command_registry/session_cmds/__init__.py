@@ -8,7 +8,10 @@ from surfaces.interactive_shell.command_registry.session_cmds.lifecycle import (
     _cmd_compact,
     _cmd_new,
 )
-from surfaces.interactive_shell.command_registry.session_cmds.list import _cmd_sessions
+from surfaces.interactive_shell.command_registry.session_cmds.list import (
+    _cmd_sessions,
+    _validate_sessions_args,
+)
 from surfaces.interactive_shell.command_registry.session_cmds.resume import (
     _apply_resume_data,
     _cmd_resume,
@@ -19,9 +22,13 @@ COMMANDS: list[SlashCommand] = [
     SlashCommand("/clear", "Clear the screen and re-render the banner.", _cmd_clear),
     SlashCommand(
         "/sessions",
-        "List recent REPL sessions.",
+        "List recent sessions or delete one local transcript with confirmation.",
         _cmd_sessions,
-        usage=("/sessions",),
+        usage=("/sessions", "/sessions delete <session-id>"),
+        notes=(
+            "Use the displayed ID or a longer unique prefix. Deletion requires confirmation and defaults to Cancel.",
+        ),
+        validate_args=_validate_sessions_args,
     ),
     SlashCommand(
         "/resume",
